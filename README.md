@@ -176,7 +176,11 @@ recorder knows a request is yours with **Only me**).
   `routerAdd` routes (a built-in route). A GET to a page or a built-in route runs normally, and the page says it
   wasn't a dry run. Under the response, the page shows the outcome: rolled back (green), refused or not a dry run
   (amber), ran for real (red). After a dry run, it also lists what the rollback didn't undo, from the recording:
-  HTTP calls (`$http.send`), emails (`newMailClient().send`, `$mails.…`) and file changes.
+  HTTP calls (`$http.send`), emails (`newMailClient().send`, `$mails.…`), file changes (the app's file storage through
+  `newFilesystem()`, and `$os.writeFile`, `remove`, `rename`, `mkdir`, …), commands (`$os.cmd`, `$os.exec`) and
+  `$os.exit`. (On PocketHost, `$os.cmd`, `exec` and `exit` are blocked, and `$os` file calls work only inside the
+  instance's folder.) Files in a record's file field aren't listed: PocketBase deletes new uploads itself when the
+  transaction is rolled back.
 - **A real run asks first.** With "dry run" unticked, a POST, PUT, PATCH or DELETE opens a dialog in the page:
   "This request runs for real: it can change the database, and it can't be undone." with the method and path,
   Cancel (it has the focus, so Enter or Esc never runs it by accident) and a red **Run for real**.

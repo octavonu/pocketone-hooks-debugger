@@ -819,11 +819,16 @@ function confirmRealRun(method, path) {
   })
 }
 
-// What a rollback can't undo, from what the run recorded (its own recording and the hooks inside it)
+// What a rollback can't undo, from what the run recorded (its own recording and the hooks inside it): HTTP calls,
+// emails, file changes, commands
 const NOT_UNDONE = [
   [/(^|\.)\$http\.send\(/, "HTTP call", "HTTP calls"],
   [/newMailClient\(\)\.send\(|(^|\.)\$mails\.\w+\(/, "email", "emails"],
-  [/newFilesystem\(\)\.(upload\w*|delete\w*|copy|move)\(/i, "file change", "file changes"],
+  // the app's file storage, and files on the server's disk ($os works only inside the app's folder on PocketHost)
+  [/newFilesystem\(\)\.(upload\w*|delete\w*|copy|move)\(|(^|\.)\$os\.(writeFile|truncate|remove|removeAll|rename|mkdir|mkdirAll)\(/i, "file change", "file changes"],
+  // a program run on the server (blocked on PocketHost; runs on a plain PocketOne)
+  [/(^|\.)\$os\.(cmd|exec)\(/, "command", "commands"],
+  [/(^|\.)\$os\.exit\(/, "exit of the app", "exits of the app"],
 ]
 // Where a call's arguments end: the index after the ")" that closes the "(" just before `from` (JSON strings skipped)
 function callEnd(key, from) {
