@@ -17,6 +17,7 @@ const U = process.env.URL || "http://127.0.0.1:8094"
     console.log(`\n#${rec.id} ${rec.title} ${rec.path || ""}: ${res.same ? "same as on the server" : "DIFFERS"}, ${res.steps.length} steps, ${res.used.length}/${rec.log.length} answers` + (res.error ? `, error: ${res.error}` : ""))
     console.log("   lines:", res.steps.map((s) => `${s.file.replace(/.*\//, "")}:${s.line}${"·".repeat(s.depth - 1)}`).join(" "))
     if (res.response.length) console.log("   response:", res.response.join(" "))
+    for (const x of res.loadErrors || []) console.log(`   couldn't load in the replay: ${x.file}: ${x.error}`)
     if (res.template) console.log(`   template: ${res.template.file}, ${res.template.answers} answer(s), not replayed`)
     const at = Math.max(1, res.steps.length - 1)
     const look = (await DbgReplay.run(files, rec, { globals, stopAt: at, exprs: [process.env.EXPR || (rec.kind === "page" ? "ctx.req.url.pathname" : "e.request.url.path")] })).inspect

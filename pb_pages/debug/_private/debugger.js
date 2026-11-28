@@ -672,6 +672,7 @@ function renderResult() {
   if (t.template) {
     parts.push(`<div class="muted">Template: ${esc(t.template.file.replace(/^pb_pages\//, ""))} ran on the server after the code above${t.template.answers ? ` and read ${t.template.answers} recorded answer(s)` : ""}. Templates aren't replayed yet.</div>`)
   }
+  for (const x of t.loadErrors || []) parts.push(`<div class="muted">${esc(x.file)} couldn't load in the replay (its other handlers aren't there): ${esc(x.error)}</div>`)
   if (t.misses.length) parts.push(`<div class="e">Asked for something the server never answered (has the file changed since?): ${esc(t.misses[0])}</div>`)
   else if (t.unused.length) parts.push(`<div class="muted">${t.unused.length} recorded answer(s) not asked for (has the file changed since?)</div>`)
   $("result").innerHTML = parts.join("")
@@ -931,8 +932,8 @@ async function sendRequest() {
     else if (dryAnswer.startsWith("not done: ")) line("warn", `Not a dry run: ${esc(dryAnswer.slice(10))}.`)
     else if (dryAnswer) line("warn", `Dry run: ${esc(dryAnswer)}.`)
     else if (!dry && method !== "GET" && method !== "HEAD") line("bad", "Ran for real: its changes were saved.")
-    else if (dry && method !== "GET" && method !== "HEAD") line("bad", "Not a dry run: no answer about it from the server, so its changes may have been saved.")
-    outcome = { dry: dryAnswer === "rolled back" }
+    // no answer about the dry run: decided below, once it's known whether the handler ran (made a recording)
+    outcome = { dry: dryAnswer === "rolled back", unknown: dry && !dryAnswer && method !== "GET" && method !== "HEAD", status: res.status }
     const pre = document.createElement("pre")
     pre.textContent = pretty.length > 5000 ? pretty.slice(0, 5000) + "…" : pretty
     out.append(pre)
@@ -941,13 +942,21 @@ async function sendRequest() {
     return
   }
   await loadRecs()
+  const ran = state.recs.some((r) => r.id > before)
+  if (outcome.unknown) {
+    // e.g. a 401 from $apis.requireSuperuserAuth(): a middleware answered, the handler never ran
+    const html = !ran && outcome.status >= 400
+      ? `<div class="warn">Not run: the answer (${outcome.status}) came before the handler, so nothing was run or saved.</div>`
+      : '<div class="bad">Not a dry run: no answer about it from the server, so its changes may have been saved.</div>'
+    out.querySelector(".muted").insertAdjacentHTML("afterend", html)
+  }
   // a rolled back run that also did things outside the database: say what wasn't undone
   if (outcome.dry) {
     const left = await notUndone(state.recs.filter((r) => r.id > before).map((r) => r.id))
     if (left.length) out.querySelector(".dry").insertAdjacentHTML("afterend", `<div class="warn">Not undone by the dry run: ${esc(left.join(", "))}.</div>`)
   }
   // replay what this request recorded: the newest recording (an outer handler finishes after the hooks inside it)
-  if (state.latest !== before && state.recs[0]) await selectRec(state.recs[0].id)
+  if (ran && state.recs[0]) await selectRec(state.recs[0].id)
   else toast("Nothing was recorded: no handler ran for this request.")
 }
 
@@ -1410,6 +1419,66 @@ $("log").addEventListener("click", (ev) => {
   const k = ev.target.closest(".long")
   if (k && !String(window.getSelection())) k.classList.toggle("full")
 })
+// Drag handles inside the right panel: the response box's height, and the height of "Send a request". Remembered in
+// this browser; a double-click resets one. The tab content gets what's left (at least MIN_TABS px).
+{
+  const SIZES_KEY = "dbg2.panelSizes"
+  const MIN_TABS = 120
+  const panel = document.querySelector(".panel")
+  let sizes = {}
+  try {
+    sizes = JSON.parse(localStorage.getItem(SIZES_KEY) || "{}") || {}
+  } catch {}
+  const apply = () => {
+    panel.style.setProperty("--resp-h", sizes.resp ? sizes.resp + "px" : "")
+    panel.style.setProperty("--runner-h", sizes.runner ? sizes.runner + "px" : "")
+    panel.style.setProperty("--runner-max", sizes.runner ? "none" : "")
+  }
+  const save = () => {
+    try {
+      localStorage.setItem(SIZES_KEY, JSON.stringify(sizes))
+    } catch {}
+  }
+  // how much the tab content can still give up
+  const spare = () => [...document.querySelectorAll(".ptab-pane")].find((x) => !x.hidden).getBoundingClientRect().height - MIN_TABS
+  const drag = (handle, start, set) => {
+    handle.addEventListener("pointerdown", (ev) => {
+      const from = start()
+      if (from == null) return
+      ev.preventDefault()
+      handle.setPointerCapture(ev.pointerId)
+      handle.classList.add("dragging")
+      document.body.classList.add("resizing-v")
+      const y0 = ev.clientY
+      const room = spare()
+      const move = (e) => {
+        set(from, e.clientY - y0, room)
+        apply()
+      }
+      const up = () => {
+        handle.removeEventListener("pointermove", move)
+        handle.classList.remove("dragging")
+        document.body.classList.remove("resizing-v")
+        save()
+      }
+      handle.addEventListener("pointermove", move)
+      handle.addEventListener("pointerup", up, { once: true })
+      handle.addEventListener("pointercancel", up, { once: true })
+    })
+  }
+  // down = a bigger response box (only while it's open)
+  drag($("split-resp"), () => {
+    const pre = document.querySelector("#result .resp[open] pre")
+    return pre ? pre.getBoundingClientRect().height : null
+  }, (from, dy, room) => (sizes.resp = Math.max(60, Math.round(from + Math.min(dy, room)))))
+  // up = a taller "Send a request" (only while it's open)
+  drag($("split-runner"), () => ($("runner-box").open ? $("runner-box").getBoundingClientRect().height : null), (from, dy, room) => {
+    sizes.runner = Math.max(80, Math.round(from - Math.max(dy, -room)))
+  })
+  $("split-resp").addEventListener("dblclick", () => (delete sizes.resp, apply(), save()))
+  $("split-runner").addEventListener("dblclick", () => (delete sizes.runner, apply(), save()))
+  apply()
+}
 // "Send a request" folds; this browser remembers it
 {
   const RUNNER_KEY = "dbg2.runnerOpen"

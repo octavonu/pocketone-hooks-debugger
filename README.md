@@ -320,8 +320,10 @@ updates.
   in the run (e.g. `record.get("text")` before `$app.save()` shows the value after the save hooks). Properties the
   handler never read come from the snapshot. Methods it never called aren't available.
 - **Not recorded yet:** middlewares (`routerUse` and a route's own middlewares), and the classes whose objects go back
-  to Go: the error classes (`BadRequestError`, …) and `Middleware`. The replay doesn't know these yet, so a handler
-  that makes one ends there with a `ReferenceError`.
+  to Go: the error classes (`BadRequestError`, …) and `Middleware`. The replay has stand-ins for them: a thrown
+  `BadRequestError("text is required")` gives the same error as on the server ("Text is required."), and
+  `routerUse(new Middleware(…))` loads. A hook file whose top-level code fails in the browser (e.g. it reads
+  `process.env`) is skipped with a note, and the other files' handlers still replay.
   The replay skips a route's middlewares: what top-level code gets from Go while the hook files load (e.g.
   `$apis.requireSuperuserAuth()` passed to `routerAdd`) is a stand-in that does nothing.
 - **Go values inside your own objects** (e.g. `e.json(200, { out })`, where `out` came from Go) are shown by their

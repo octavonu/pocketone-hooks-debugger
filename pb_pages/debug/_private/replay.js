@@ -452,6 +452,47 @@
       handlers.get(key).push(h)
     }
     const noop = () => {}
+
+    // Stand-ins for the classes whose objects go back to Go (the recorder leaves them real, so nothing about them
+    // is recorded). In the replay nothing goes to Go: a Middleware only has to exist, and an API error has to say
+    // what PocketBase's says: its message as a sentence ("text is required" → "Text is required."), the same text
+    // as the server's error, so a handler that throws one replays "the same".
+    const sentence = (m) => {
+      m = String(m || "").trim()
+      if (!m) return ""
+      m = m[0].toUpperCase() + m.slice(1)
+      return /[.?!]$/.test(m) ? m : m + "."
+    }
+    class Middleware {
+      constructor(func, priority, id) {
+        Object.assign(this, { func, priority: priority || 0, id: id || "" })
+      }
+    }
+    class ApiError extends Error {
+      constructor(status, message, data) {
+        const text = sentence(message || ApiError.defaults[status] || "")
+        super(text)
+        Object.assign(this, { name: "ApiError", status: status || 0, data: data || {} })
+      }
+      toString() {
+        return this.message
+      }
+    }
+    ApiError.defaults = {
+      400: "Something went wrong while processing your request.", 401: "Missing or invalid authentication.",
+      403: "You are not allowed to perform this request.", 404: "The requested resource wasn't found.",
+      429: "Too Many Requests.", 500: "Something went wrong while processing your request.",
+    }
+    const apiError = (status) => class extends ApiError {
+      constructor(message, data) {
+        super(status, message, data)
+      }
+    }
+    const goClasses = {
+      Middleware, ApiError, BadRequestError: apiError(400), UnauthorizedError: apiError(401),
+      ForbiddenError: apiError(403), NotFoundError: apiError(404), TooManyRequestsError: apiError(429),
+      InternalServerError: apiError(500),
+    }
     const modules = new Map()
     const fakes = {}
     const globals = opts.globals || []
@@ -489,6 +530,7 @@
       routerAdd: (method, pattern, h) => add(`routerAdd(${JSON.stringify(method)},${JSON.stringify(pattern)})`, h),
       cronAdd: (id, _expr, h) => add(`cronAdd(${JSON.stringify(id)})`, h),
       routerUse: noop,
+      ...goClasses,
       cronRemove: noop,
       migrate: noop,
       // as in the recorder: Date.now is recorded, and `new Date()` / `Date()` (now) take their time from it
@@ -610,12 +652,20 @@
     }
 
     const isPage = rec.kind === "page"
+    const loadErrors = [] // hook files that couldn't load in the replay: { file, error }
     if (!isPage) {
       r.loading(true)
       try {
         for (const name of Object.keys(files).sort()) {
           if (name.includes("/") || !/\.pb\.(c)?js$/.test(name)) continue // modules load on require()
-          compile(name)(sandbox)
+          // a file that fails at the top level in the replay (something only the server has) doesn't stop the
+          // replay of a handler in another file: it's noted, and the rest load
+          try {
+            compile(name)(sandbox)
+          } catch (err) {
+            if (err instanceof Miss) throw err
+            loadErrors.push({ file: name, error: String(err) })
+          }
         }
       } finally {
         r.loading(false)
@@ -632,7 +682,10 @@
       }
     } else {
       const handler = (handlers.get(rec.key) || [])[rec.n]
-      if (!handler) throw new Error(`No ${rec.key}${rec.n ? " #" + (rec.n + 1) : ""} in the hook files any more.`)
+      if (!handler) {
+        const why = loadErrors.map((x) => `${x.file} couldn't load in the replay: ${x.error}`).join("; ")
+        throw new Error(`No ${rec.key}${rec.n ? " #" + (rec.n + 1) : ""} in the hook files any more.${why ? " " + why : ""}`)
+      }
       const args = rec.kind === "cron" ? [] : [r.fake("e", rec.root ? rec.root.go : "event", rec.root ? rec.root.view : undefined)]
       try {
         await handler(...args)
@@ -715,6 +768,7 @@
       inspect,
       error,
       sameError,
+      loadErrors,
       misses: r.misses,
       unused,
       used: [...r.used],
