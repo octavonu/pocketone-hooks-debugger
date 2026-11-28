@@ -146,7 +146,8 @@ recorder knows a request is yours with **Only me**).
   numbers, a call stack (click a frame to see its variables), the Variables tree (`record`, `auth` and `request`
   first, secret headers masked), Evaluate in the selected frame, and a request runner. The debugger's own files
   (`00_dbg.pb.js`, `pb_pages/+middleware.ts`, `pb_pages/debug/`) are shown with a lock: you can read them, but they
-  have no breakpoints.
+  have no breakpoints. WASM modules (`pb_hooks/<name>.pb.wasm`) are listed too: clicking one shows what the module
+  says about itself (`$wasm.modules()`: whether it can run, its description, functions and examples), not its bytes.
 - **Pages (`pb_pages`)**: the `.ts` code of pages and endpoints, the `+middleware` files and the modules in
   `_private/` folders. Breakpoints, stepping (also into a `_private/` module), Variables and Evaluate work as for
   hooks. `import` / `export` are fine (plain JavaScript, no type annotations yet). For a page with a template, the

@@ -247,7 +247,9 @@ function renderTreeNode(ul, node, prefix) {
       ? `${f.name} (read-only: part of the debugger)`
       : f.replay
         ? f.name
-        : isTemplate(f.name)
+        : f.wasm
+          ? `${f.name} (a WASM module: binary, not replayed)`
+          : isTemplate(f.name)
           ? `${f.name} (a template: not replayed yet)`
           : `${f.name} (can't be replayed yet: only CommonJS .js files)`
     btn.innerHTML = `${FILE_ICON}<span class="fname">${esc(baseName(f.name))}</span>${f.readonly ? LOCK_ICON : ""}`
@@ -353,7 +355,9 @@ function renderCode() {
   $("file-hint").textContent = state.file.readonly
     ? "Read-only: this file is part of the debugger."
     : !state.file.replay
-      ? isTemplate(state.file.name)
+      ? state.file.wasm
+        ? "A WASM module: binary, so this is what it says about itself. Calls to it are recorded and their answers replayed."
+        : isTemplate(state.file.name)
         ? "A template: not replayed yet. The page's .ts code is; what the template reads is shown as the template's."
         : "Can't be replayed yet (only CommonJS .js files)."
       : probes.size

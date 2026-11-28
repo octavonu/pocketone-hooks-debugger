@@ -1,7 +1,8 @@
 // GET /debug/api/files: every code file under pb_hooks, and under pb_pages (named "pb_pages/…"), with its source
 // ({ name, source, readonly, replay }). readonly: the debugger's own files. replay: whether the browser can run it
 // (CommonJS .js for hooks; .ts and .js code for pages, plain JavaScript only). A read-only file may still be
-// replayed (pb_pages/+middleware.ts), but has no breakpoints.
+// replayed (pb_pages/+middleware.ts), but has no breakpoints. wasm: a WASM module (pb_hooks/<name>.pb.wasm), sent as a
+// note with what the module says about itself ($wasm.modules()), not its bytes.
 const SEGMENT = /^[\w\-+][\w.\-+]*$/
 
 function walk(root, prefix, depth, keep, files) {
@@ -25,12 +26,48 @@ function walk(root, prefix, depth, keep, files) {
   }
 }
 
+const kb = (n) => (n >= 1048576 ? (n / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(n / 1024)) + " KB")
+
+// The note shown for a WASM module: binary, so not its bytes, but what $wasm.modules() says about it
+function wasmNote(name, modules) {
+  const m = modules.find((x) => x.name === name)
+  const lines = [`// WASM module "${name}": a compiled binary, so its code isn't shown and it isn't replayed.`]
+  if (!m) lines.push("// Not loaded by PocketOne (no $wasm here, or not a module it knows).")
+  else {
+    lines.push(`// Can run: ${m.running ? "yes" : "no" + (m.error ? ", " + m.error : "")}`)
+    if (m.running && m.error) lines.push(`// Note: ${m.error}`)
+    if (m.size) lines.push(`// Size: ${kb(m.size)}`)
+    for (const [label, v] of [["Description", m.description], ["Version", m.version], ["Language", m.language], ["Source", m.repository]])
+      if (v) lines.push(`// ${label}: ${String(v).replace(/\s*\n\s*/g, " ")}`)
+    if (m.functions && m.functions.length) lines.push(`// Functions: ${m.functions.join(", ")}`)
+    if (m.examples && m.examples.length) {
+      lines.push("// Examples:")
+      for (const x of m.examples.slice(0, 5)) {
+        const out = x.output === undefined ? "" : " → " + JSON.stringify(x.output)
+        lines.push(`//   ${x.function || "run"}(${JSON.stringify(x.input)})${out}`.slice(0, 300))
+      }
+    }
+  }
+  lines.push("//")
+  lines.push(`// Call it from an async hook or page: await $wasm.run.async("${name}", input)`)
+  lines.push("// Calls are recorded: the replay gives back the recorded answer (see Variables).")
+  return lines.join("\n") + "\n"
+}
+
 module.exports = {
   get(ctx) {
     const files = []
 
     const hooks = globalThis.__hooks || ctx.app.dataDir() + "/../pb_hooks"
+    let modules = []
+    try {
+      if (typeof $wasm === "object") modules = Array.from($wasm.modules() || [])
+    } catch (_) {}
     walk(hooks, "", 0, (rel, name) => {
+      // WASM modules: listed with a note, never replayed
+      if (name.endsWith(".pb.wasm")) {
+        return { name: rel, readonly: false, replay: false, wasm: true, note: wasmNote(rel.slice(0, -".pb.wasm".length), modules) }
+      }
       if (!/\.(c|m)?(j|t)s$/.test(name) || name.endsWith(".d.ts")) return null
       const ours = __dbg.self.indexOf(rel) !== -1 // the recorder: shown, never replayed
       return { name: rel, readonly: ours, replay: !ours && /\.(c)?js$/.test(name) }
