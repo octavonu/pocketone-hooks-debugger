@@ -336,6 +336,39 @@ try {
   for (let i = 0; i < 30 && !/Finished/.test(r.state); i++) r = { ...r, state: (await key("F8")).state }
   check("dry run: rolled back, same as on the server", /rolled back/.test(r.out) && r.before === r.after && r.dry && /same as on the server/.test(r.state), r)
 
+  // a dry run with a token the server doesn't know (an idle tab, an app restart): refused, never run for real
+  r = await d.run(`
+    const count = async () => (await (await fetch("/api/collections/notes/records?perPage=1", { headers: { Authorization: DBG.token } })).json()).totalItems
+    const before = await count()
+    const res = await fetch("/api/notes", { method: "POST", headers: { "X-Dbg-Dry": "not-a-live-token", "Content-Type": "application/json" }, body: '{"text":"must not be saved"}' })
+    const page = await fetch("/demo/notes", { method: "POST", headers: { "X-Dbg-Dry": TOKEN, "Content-Type": "application/json" }, body: "{}" })
+    return { status: res.status, header: res.headers.get("X-Dbg-Dry"), page: page.status, pageHeader: page.headers.get("X-Dbg-Dry"), before, after: await count() }`)
+  const refused = r
+  // a real run needs a yes in the page: Cancel (the focus) sends nothing; "Run for real" saves. And a built-in route
+  // has no dry run: not sent.
+  r = await d.run(`
+    const $ = (id) => document.getElementById(id)
+    const wait = async (f, ms = 15000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timeout: " + f); await new Promise((r) => setTimeout(r, 50)) } }
+    const count = async () => (await (await fetch("/api/collections/notes/records?perPage=1", { headers: { Authorization: DBG.token } })).json()).totalItems
+    const before = await count()
+    $("req-dry").checked = false; $("req-method").value = "POST"; $("req-path").value = "/api/notes"; $("req-body").value = '{"text":"a real run"}'
+    $("req-send").click(); await wait(() => $("real-run").open)
+    const focus = document.activeElement.id
+    $("real-cancel").click(); await wait(() => /Cancelled/.test($("req-out").textContent))
+    const afterCancel = await count()
+    $("req-send").click(); await wait(() => $("real-run").open)
+    $("real-go").click(); await wait(() => /Ran for real/.test($("req-out").textContent))
+    const afterReal = await count()
+    const id = JSON.parse($("req-out").querySelector("pre").textContent).id
+    await fetch("/api/collections/notes/records/" + id, { method: "DELETE", headers: { Authorization: DBG.token } })
+    $("req-dry").checked = true; $("req-path").value = "/api/collections/notes/records"; $("req-out").textContent = ""
+    $("req-send").click(); await wait(() => /refused/.test($("req-out").textContent))
+    return { focus, cancelled: afterCancel === before, real: afterReal - before, builtin: $("req-out").textContent.slice(0, 60), after: await count(), before }`)
+  check("real run: asks first (Cancel focused, sends nothing), then runs; built-in route: dry run refused, not sent",
+    r.focus === "real-cancel" && r.cancelled && r.real === 1 && /refused, nothing was sent/.test(r.builtin) && r.after === r.before, r)
+  r = refused
+  check("dry run refused (unknown tab; a page POST): 409, nothing run",r.status === 409 && /^refused/.test(r.header) && r.page === 409 && /^refused/.test(r.pageHeader) && r.before === r.after, r)
+
   // 6a. array methods on a list from Go (records.map(fn)): a breakpoint on the line stops at the statement, then once
   // in the callback for each element; Step Over skips the callbacks
   await d.run(`localStorage.setItem("dbg2.breakpoints", JSON.stringify([{ file: "main.pb.js", line: 38 }])); return true`)

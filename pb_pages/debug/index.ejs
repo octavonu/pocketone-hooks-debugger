@@ -177,6 +177,17 @@
   </div>
 
   <div class="toast" id="toast" hidden></div>
+
+  <!-- A real run (dry run unticked) needs this; Cancel has the focus, so Enter or Esc never runs it by accident -->
+  <dialog class="confirm" id="real-run" aria-labelledby="real-title">
+    <h3 id="real-title">Run for real?</h3>
+    <p>This request runs for real: it can change the database, and it can't be undone.</p>
+    <p class="what" id="real-what"></p>
+    <div class="buttons">
+      <button type="button" id="real-cancel">Cancel</button>
+      <button type="button" class="danger" id="real-go">Run for real</button>
+    </div>
+  </dialog>
   <div class="idle-banner" id="idle-banner" role="status" hidden>
     <span>Debugger idle: nothing is recorded and the instance can hibernate. Click anywhere to reconnect.</span>
     <button id="idle-wake">Reconnect</button>

@@ -798,6 +798,80 @@ function checkPath(input) {
   return { path: url.pathname + url.search + url.hash }
 }
 
+// Asks before a real run, in the page (no window.confirm): Cancel has the focus; Esc cancels
+function confirmRealRun(method, path) {
+  const dlg = $("real-run")
+  $("real-what").innerHTML = `<b>${esc(method)} ${esc(path)}</b>`
+  return new Promise((done) => {
+    const finish = (yes) => {
+      $("real-go").onclick = $("real-cancel").onclick = dlg.oncancel = null
+      if (dlg.open) dlg.close()
+      done(yes)
+    }
+    $("real-go").onclick = () => finish(true)
+    $("real-cancel").onclick = () => finish(false)
+    dlg.oncancel = (ev) => {
+      ev.preventDefault()
+      finish(false)
+    }
+    dlg.showModal()
+    $("real-cancel").focus()
+  })
+}
+
+// What a rollback can't undo, from what the run recorded (its own recording and the hooks inside it)
+const NOT_UNDONE = [
+  [/(^|\.)\$http\.send\(/, "HTTP call", "HTTP calls"],
+  [/newMailClient\(\)\.send\(|(^|\.)\$mails\.\w+\(/, "email", "emails"],
+  [/newFilesystem\(\)\.(upload\w*|delete\w*|copy|move)\(/i, "file change", "file changes"],
+]
+// Where a call's arguments end: the index after the ")" that closes the "(" just before `from` (JSON strings skipped)
+function callEnd(key, from) {
+  let depth = 1
+  for (let i = from; i < key.length; i++) {
+    const c = key[i]
+    if (c === '"') {
+      for (i++; i < key.length && key[i] !== '"'; i++) if (key[i] === "\\") i++
+    } else if (c === "(") depth++
+    else if (c === ")" && --depth === 0) return i + 1
+  }
+  return -1
+}
+
+async function notUndone(ids) {
+  const counts = NOT_UNDONE.map(() => 0)
+  for (const id of ids) {
+    let rec
+    try {
+      rec = await api("/debug/api/recordings?id=" + id)
+    } catch {
+      continue
+    }
+    // the call itself, not a read of what it gave ("$http.send(…).statusCode"): nothing may follow its ")"
+    for (const x of rec.log || []) {
+      NOT_UNDONE.forEach(([re], i) => {
+        const m = re.exec(x.k)
+        if (m && callEnd(x.k, m.index + m[0].length) === x.k.length) counts[i]++
+      })
+    }
+  }
+  return NOT_UNDONE.map(([, one, many], i) => counts[i] && `${counts[i]} ${counts[i] === 1 ? one : many}`).filter(Boolean)
+}
+
+// Is this one of the app's routerAdd routes (the only ones with a dry run)? Go's patterns: {name}, {rest...}, {$},
+// and a trailing "/" for a whole subtree.
+function isOwnRoute(method, path) {
+  const esc = (t) => t.replace(/[.*+?^$()|[\]\\]/g, "\\$&")
+  return (state.routes || []).some((r) => {
+    const m = String(r.method).toUpperCase()
+    if (m && m !== "*" && m !== method && !(m === "GET" && method === "HEAD")) return false
+    const p = String(r.pattern)
+    const tree = p.endsWith("/") && !p.endsWith("{$}")
+    const body = p.split(/(\{[^}]*\})/).map((x) => (x === "{$}" ? "" : x.startsWith("{") ? (x.endsWith("...}") ? ".*" : "[^/]+") : esc(x))).join("")
+    return new RegExp("^" + body + (tree ? ".*" : "") + "$").test(path)
+  })
+}
+
 async function sendRequest() {
   const method = $("req-method").value
   const path = $("req-path").value.trim()
@@ -815,9 +889,26 @@ async function sendRequest() {
   if (body && method !== "GET") headers["Content-Type"] = "application/json"
   if ($("req-auth").checked) headers.Authorization = DBG.token
   const dry = $("req-dry").checked
-  if (dry) headers["X-Dbg-Dry"] = TOKEN
+  // a real run that may write needs a yes first
+  if (!dry && method !== "GET" && method !== "HEAD" && !(await confirmRealRun(method, checked.path))) {
+    out.innerHTML = '<span class="muted">Cancelled: nothing was sent.</span>'
+    return
+  }
+  // a built-in route (/api/collections/…) has no dry run, and the server doesn't check it there (that would put
+  // every request of the app through the JS engine): not sent
+  const pathOnly = url.pathname
+  if (dry && method !== "GET" && method !== "HEAD" && pathOnly.startsWith("/api/") && !isOwnRoute(method, pathOnly)) {
+    out.innerHTML = `<div class="warn">Dry run refused, nothing was sent: ${esc(method)} ${esc(pathOnly)} isn't one of your routerAdd routes (a built-in route?), and only those have a dry run. Untick "dry run" to run it for real.</div>`
+    return
+  }
+  if (dry) {
+    headers["X-Dbg-Dry"] = TOKEN
+    // the server must know this tab right now, or it refuses the dry run (after a restart, or an idle tab)
+    await heartbeat()
+  }
   setTokenCookie()
   const before = state.latest
+  let outcome = { dry: false }
   const t0 = performance.now()
   try {
     const res = await fetch(url, { method, headers, body: method === "GET" || !body ? undefined : body })
@@ -827,16 +918,16 @@ async function sendRequest() {
       pretty = JSON.stringify(JSON.parse(text), null, 2)
     } catch {}
     out.innerHTML = `<div class="muted">${res.status} ${esc(res.statusText)} · ${Math.round(performance.now() - t0)} ms</div>`
-    const dryAnswer = res.headers.get("X-Dbg-Dry")
-    if (dryAnswer === "rolled back") {
-      out.insertAdjacentHTML("beforeend", `<div class="dry">Dry run: rolled back, nothing was saved.</div>`)
-    } else if (dryAnswer) {
-      out.insertAdjacentHTML("beforeend", `<div class="bad">Dry run ${esc(dryAnswer)}.</div>`)
-    } else if (dry && method !== "GET" && res.ok) {
-      out.insertAdjacentHTML("beforeend", `<div class="bad">Not a dry run: no routerAdd handler answered (a built-in route?), so its changes were saved.</div>`)
-    } else if (dry && method !== "GET") {
-      out.insertAdjacentHTML("beforeend", `<div class="muted">Not a dry run: no routerAdd handler answered${res.status === 404 ? " (no route has this path)" : ""}.</div>`)
-    }
+    // the outcome: rolled back (green), refused / not a dry run (amber), ran for real (red)
+    const dryAnswer = res.headers.get("X-Dbg-Dry") || ""
+    const line = (cls, text) => out.insertAdjacentHTML("beforeend", `<div class="${cls}">${text}</div>`)
+    if (dryAnswer === "rolled back") line("dry", "Dry run: rolled back, nothing was saved in the database.")
+    else if (dryAnswer.startsWith("refused: ")) line("warn", `Dry run refused, nothing was run: ${esc(dryAnswer.slice(9))}.`)
+    else if (dryAnswer.startsWith("not done: ")) line("warn", `Not a dry run: ${esc(dryAnswer.slice(10))}.`)
+    else if (dryAnswer) line("warn", `Dry run: ${esc(dryAnswer)}.`)
+    else if (!dry && method !== "GET" && method !== "HEAD") line("bad", "Ran for real: its changes were saved.")
+    else if (dry && method !== "GET" && method !== "HEAD") line("bad", "Not a dry run: no answer about it from the server, so its changes may have been saved.")
+    outcome = { dry: dryAnswer === "rolled back" }
     const pre = document.createElement("pre")
     pre.textContent = pretty.length > 5000 ? pretty.slice(0, 5000) + "…" : pretty
     out.append(pre)
@@ -845,6 +936,11 @@ async function sendRequest() {
     return
   }
   await loadRecs()
+  // a rolled back run that also did things outside the database: say what wasn't undone
+  if (outcome.dry) {
+    const left = await notUndone(state.recs.filter((r) => r.id > before).map((r) => r.id))
+    if (left.length) out.querySelector(".dry").insertAdjacentHTML("afterend", `<div class="warn">Not undone by the dry run: ${esc(left.join(", "))}.</div>`)
+  }
   // replay what this request recorded: the newest recording (an outer handler finishes after the hooks inside it)
   if (state.latest !== before && state.recs[0]) await selectRec(state.recs[0].id)
   else toast("Nothing was recorded: no handler ran for this request.")
@@ -1262,6 +1358,7 @@ async function loadFiles() {
   const r = await api("/debug/api/files")
   state.files = r.files
   state.globals = r.globals
+  state.routes = r.routes || []
   state.analyses.clear()
   state.tabs = state.tabs.filter((n) => state.files.some((f) => f.name === n))
   renderFiles()

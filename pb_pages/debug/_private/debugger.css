@@ -304,7 +304,21 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 .runner label { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: .85rem; }
 .runner .out pre { font: 12px/1.45 var(--mono); }
 .runner .out .dry { color: var(--ok); font-size: .85rem; }
-.runner .out .bad { color: var(--bp); font-size: .85rem; }
+.runner .out .bad { color: var(--bp); font-size: .85rem; font-weight: 600; }
+.runner .out .warn { color: var(--paused-border); font-size: .85rem; }
+
+/* "Run for real?" */
+dialog.confirm {
+  max-width: 420px; padding: 18px 20px 16px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface); color: var(--text); box-shadow: 0 12px 40px rgba(0, 0, 0, .35);
+}
+dialog.confirm::backdrop { background: rgba(0, 0, 0, .45); }
+dialog.confirm h3 { margin: 0 0 8px; font-size: 1rem; }
+dialog.confirm p { margin: 0 0 10px; line-height: 1.45; }
+dialog.confirm .what { font-family: var(--mono); font-size: .9rem; overflow-wrap: anywhere; }
+dialog.confirm .buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+button.danger { background: var(--bp); border-color: var(--bp); color: #fff; font-weight: 600; }
+button.danger:hover:not(:disabled) { filter: brightness(1.08); background: var(--bp); }
 
 .toast {
   position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: var(--text); color: var(--bg);

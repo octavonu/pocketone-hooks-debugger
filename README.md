@@ -169,6 +169,17 @@ recorder knows a request is yours with **Only me**).
   recorded through Everyone are never dry). Not undone: anything outside the database (`$http` calls, emails,
   files). Built-in routes (`/api/collections/…`) and `async` handlers
   aren't supported yet: the page says so, and an `async` handler isn't run at all.
+  **A dry run never runs for real.** If it can't be done, nothing runs: the server answers 409 with
+  `X-Dbg-Dry: refused: …` when it doesn't know the tab (idle for more than 90 s, or the app restarted; the page sends
+  a heartbeat right before Send, so this is rare) or the handler is `async`; a page POST, PATCH or DELETE (pages
+  have no dry run yet) gets the same; and the page doesn't send a write to an `/api/…` path that isn't one of your
+  `routerAdd` routes (a built-in route). A GET to a page or a built-in route runs normally, and the page says it
+  wasn't a dry run. Under the response, the page shows the outcome: rolled back (green), refused or not a dry run
+  (amber), ran for real (red). After a dry run, it also lists what the rollback didn't undo, from the recording:
+  HTTP calls (`$http.send`), emails (`newMailClient().send`, `$mails.…`) and file changes.
+- **A real run asks first.** With "dry run" unticked, a POST, PUT, PATCH or DELETE opens a dialog in the page:
+  "This request runs for real: it can change the database, and it can't be undone." with the method and path,
+  Cancel (it has the focus, so Enter or Esc never runs it by accident) and a red **Run for real**.
 - **Saved examples** of requests, above the request runner: **Save** the request (with a name, "as superuser" and
   "dry run"), pick one to fill in the form. Kept in this browser only (localStorage, like breakpoints): nothing is
   written to the server or the app folder. **Export** downloads them as `requests.json`, **Import** loads such a
@@ -275,7 +286,7 @@ Remove these again to turn the debugger off completely (and put your middleware 
 
 | | Version |
 |---|---|
-| PocketOne | **0.0.1-alpha.13** (PocketBase 0.42.3, PocketPages 0.2.0), the release binary for macOS (darwin/amd64): `tests/browsers.mjs` 23/23 in Chrome 158 and Firefox 145, 22/22 + 1 known in Safari 26.6.2; `tests/engine.cjs` all recordings, hooks and pages, "same as on the server" (2026-11-28). Before: 0.0.1-alpha.9 |
+| PocketOne | **0.0.1-alpha.13** (PocketBase 0.42.3, PocketPages 0.2.0), the release binary for macOS (darwin/amd64): `tests/browsers.mjs` 25/25 in Chrome 158 and Firefox 145, 24/24 + 1 known in Safari 26.6.2; `tests/engine.cjs` all recordings, hooks and pages, "same as on the server" (2026-11-28). Before: 0.0.1-alpha.9 |
 | Browsers | **Google Chrome 158** (158.0.8127.37, V8), **Firefox 145.0** (SpiderMonkey), **Safari 26.6.2** (JavaScriptCore), on macOS. The replay runs in the browser's JS engine, not in PocketOne's QuickJS |
 | acorn | 8.19.0, included |
 | Node | 24.22.1, for `tests/engine.cjs` |

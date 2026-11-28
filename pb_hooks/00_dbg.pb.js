@@ -59,12 +59,26 @@ function __dbgShouldRecord(e) {
 // `X-Dbg-Dry` header; its value must be the token of an open debugger tab, so nobody else can ask for it.
 const DBG_ROLLBACK = "__dbg_dry_run_rollback__"
 
-function __dbgWantsDry(e) {
-  let token = ""
+// The header's value, "" without one. Its presence means the caller wants a dry run: then the handler runs only as a
+// dry run, or not at all (never for real, e.g. when the tab went idle or the app restarted and forgot the tab).
+function __dbgDryToken(e) {
   try {
-    token = e.request.header.get("X-Dbg-Dry")
-  } catch (_) {}
+    return String(e.request.header.get("X-Dbg-Dry") || "")
+  } catch (_) {
+    return ""
+  }
+}
+
+function __dbgIsLiveToken(token) {
   return !!token && __dbgLiveTabs().some((t) => t.token === token)
+}
+
+// A dry run that can't be done: nothing runs, 409 with X-Dbg-Dry: refused: <why>
+function __dbgRefuseDry(e, why, message) {
+  try {
+    e.response.header().set("X-Dbg-Dry", "refused: " + why)
+  } catch (_) {}
+  return e.json(409, { message: message + " Nothing was run." })
 }
 
 /* ------------------------------------------------------------------ */
@@ -479,7 +493,17 @@ function __dbgRecorder() {
 // setup(r), if given, runs once the globals are wrapped and returns a function that undoes what it did (pages use it
 // to wrap ctx's parts in place).
 function __dbgRun(info, handler, args, setup) {
-  if (!__dbgShouldRecord(args[0])) return handler(...args)
+  // a dry run asked for a route: checked before anything else, so it never runs for real
+  const dry = info.kind === "route" && __dbgDepth === 0 ? __dbgDryToken(args[0]) : ""
+  if (dry && !__dbgIsLiveToken(dry)) {
+    return __dbgRefuseDry(args[0], "this debugger tab isn't known to the server",
+      "Dry run asked, but this debugger tab isn't known to the server (idle for more than 90 s, or the app restarted). Send again.")
+  }
+  // after an await, PocketOne gives $app back its real app, so the rest would write outside the transaction
+  if (dry && handler.constructor && handler.constructor.name === "AsyncFunction") {
+    return __dbgRefuseDry(args[0], "an async handler has no dry run yet", "Dry run asked, but this handler is async, and async handlers have no dry run yet.")
+  }
+  if (!dry && !__dbgShouldRecord(args[0])) return handler(...args)
   const r = __dbgRecorder()
   const rec = { id: ++__dbgSeq, ...info, at: new __dbgRealDate(__dbgRealNow()).toISOString(), log: r.log }
   if (args[0] != null && typeof args[0] === "object") rec.root = { go: r.typeOf(args[0]), view: __dbgView(args[0]) }
@@ -517,7 +541,7 @@ function __dbgRun(info, handler, args, setup) {
   const wrapArgs = (overrides) =>
     args.map((a, i) => (a != null && typeof a === "object" ? r.wrap(a, i === 0 ? "e" : "arg" + i, i === 0 ? overrides : undefined) : a))
 
-  if (info.kind === "route" && __dbgDepth === 1 && __dbgWantsDry(args[0])) {
+  if (dry) {
     rec.dry = true
     return __dbgRunDry(handler, args[0], appNow, r, wrapArgs, done)
   }
@@ -550,17 +574,6 @@ function __dbgRunDry(handler, e, appNow, r, wrapArgs, done) {
   const inTx = (txApp) => {
     globalThis.$app = r.wrap(txApp, "$app")
     return wrapArgs({ app: txApp })
-  }
-
-  if (handler.constructor && handler.constructor.name === "AsyncFunction") {
-    // Not run at all: after an await, PocketOne gives $app back its real app, so the rest of the handler would write
-    // outside the transaction (and wait forever for its lock).
-    const err = new Error("dry run: not supported for async handlers yet, so the handler was not run")
-    try {
-      e.response.header().set("X-Dbg-Dry", "refused: async handler, not run")
-    } catch (_) {}
-    done(err)
-    throw err
   }
 
   try {
@@ -658,6 +671,16 @@ function __dbgPage(mw, ctx, next) {
   const file = String((ctx.route && ctx.route.file) || "")
   if (file.startsWith("debug/")) return mw(ctx, next) // the debugger's own pages
   const ev = ctx.req && ctx.req.event
+  // X-Dbg-Dry on a page: pages have no dry run yet, so one that may write
+  // (not GET/HEAD) isn't run at all; a GET runs, and says it wasn't dry. Through ctx.res, so Pages sees the answer.
+  if (ev && __dbgDryToken(ev)) {
+    const method = String(ctx.req.method || "GET").toUpperCase()
+    if (method !== "GET" && method !== "HEAD") {
+      ctx.res.header("X-Dbg-Dry", "refused: no dry run for pages yet")
+      return ctx.res.json(409, { message: 'Dry run asked, but pages have no dry run yet. Untick "dry run" to run it for real. Nothing was run.' })
+    }
+    ctx.res.header("X-Dbg-Dry", "not done: no dry run for pages yet, this GET ran normally")
+  }
   const key = `page(${JSON.stringify(file)})`
   // page: what the replay needs to build its own ctx (filled in by setup, only when the run is recorded)
   const page = { file: "pb_pages/" + file, method: String(ctx.req.method || "GET"), keys: [], types: {}, views: {}, plain: {}, data: {} }
