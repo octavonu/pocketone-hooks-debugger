@@ -229,6 +229,17 @@ function __dbgIsGo(v) {
 }
 
 // Has the object a property a Proxy can't answer with another value (not writable and not configurable)?
+// Array methods that run on a list from Go as on a JS copy of it (see wrap); replay.js has the same list
+const __dbgArrayMethods = new Set(["map", "filter", "forEach", "find", "findIndex", "findLast", "findLastIndex", "some",
+  "every", "reduce", "reduceRight", "flatMap", "includes", "indexOf", "lastIndexOf", "join", "slice", "at", "entries",
+  "keys", "values"])
+// the elements of a wrapped list, read by length (once) and index, so each read is recorded
+function __dbgElements(p) {
+  const out = []
+  for (let i = 0, n = p.length; i < n; i++) out.push(p[i])
+  return out
+}
+
 const __dbgFrozen = new WeakMap()
 function __dbgHasFrozen(v) {
   if (v === null || (typeof v !== "object" && typeof v !== "function")) return false
@@ -374,6 +385,11 @@ function __dbgRecorder() {
         // `then` is what `await` looks for: not recorded (the replay's fakes have none), so awaiting a value is free
         if (typeof prop === "symbol" || prop === "then") return t[prop]
         const v = t[prop]
+        // an array method on a list from Go (records.map(fn)): run on a JS copy made by length and index, so every
+        // element is recorded and the callback runs in the handler's code (the replay does the same)
+        if (__dbgArrayMethods.has(prop) && typeof t === "object" && t !== null && "length" in t && v === Array.prototype[prop]) {
+          return (...args) => Array.prototype[prop].apply(__dbgElements(p), args)
+        }
         if (typeof v === "function") return method(`${path}.${prop}`, t, v)
         return answer(`${path}.${prop}`, v)
       },

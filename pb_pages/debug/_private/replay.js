@@ -16,6 +16,17 @@
 
   class Miss extends Error {}
 
+  // As in the recorder (00_dbg.pb.js): these array methods run on a list from Go as on a JS copy of it, read by
+  // length and index, so the callbacks run in the handler's code and can be stepped through
+  const ARRAY_METHODS = new Set(["map", "filter", "forEach", "find", "findIndex", "findLast", "findLastIndex", "some",
+    "every", "reduce", "reduceRight", "flatMap", "includes", "indexOf", "lastIndexOf", "join", "slice", "at", "entries",
+    "keys", "values"])
+  const elements = (p) => {
+    const out = []
+    for (let i = 0, n = p.length; i < n; i++) out.push(p[i])
+    return out
+  }
+
   function replayer(log) {
     const entries = log.map((x, i) => ({ ...x, i }))
     const queues = new Map()
@@ -129,6 +140,10 @@
           const base = `${path}.${prop}`
           if (hasMethods(base)) return fake(base, "function")
           if (isMethod(base)) return (...args) => take(`${base}(${argKey(args)})`)
+          // a list's array method (records.map(fn)); a recording from before this has `….map(undefined)` instead
+          if (ARRAY_METHODS.has(prop) && !queues.has(base) && (queues.has(`${path}.length`) || Array.isArray(view))) {
+            return (...args) => Array.prototype[prop].apply(elements(p), args)
+          }
           const snap = view !== null && typeof view === "object" && prop in view ? () => view[prop] : null
           return take(base, snap)
         },
@@ -218,50 +233,96 @@
     return "anonymous function"
   }
 
-  // probes: line -> { line, offset, names, ctx } (a statement in a function body starts on that line)
-  // wraps: function bodies, for the call stack
+  // probes: line -> { line, offset, names, ctx } (a statement in a function body starts on that line); all: every
+  // probe, one per line in each function, so a line may have more (records.map((r) => r.id): the statement's and the
+  // callback's)
+  // wraps: function bodies, for the call stack; an arrow's expression body (`(r) => r.id`) is made a block with
+  // `return`, on the same line
   function analyze(src) {
     const ast = acorn.parse(src, {
       ecmaVersion: "latest", sourceType: "script", locations: true, allowReturnOutsideFunction: true, allowHashBang: true,
     })
     const probes = new Map()
+    const all = []
     const wraps = []
-    ;(function visit(node, parent, scopes, ctx) {
+    const namesIn = (scopes) => [...new Set(scopes.flat())].filter((n) => /^[\w$]+$/.test(n) && !n.startsWith("__dbg"))
+    const seen = new Set() // "<function>:<line>": one probe per line in each function
+    let fns = 0
+    const probe = (line, offset, names, ctx, fn) => {
+      if (seen.has(fn + ":" + line)) return
+      seen.add(fn + ":" + line)
+      const p = { line, offset, names, ctx }
+      if (!probes.has(line)) probes.set(line, p)
+      all.push(p)
+    }
+    ;(function visit(node, parent, scopes, ctx, fn) {
       if (isFn(node)) {
+        fn = ++fns
         scopes = scopes.concat([scopeNames(node)])
         ctx = describeFn(node, parent, src)
         const body = node.body
         if (body.type === "BlockStatement" && !node.generator && !(body.body[0] && body.body[0].directive)) {
           wraps.push({ start: body.start + 1, end: body.end - 1, ctx })
+        } else if (body.type !== "BlockStatement") {
+          const around = exprBody(src, node)
+          if (around) {
+            wraps.push({ start: around.start, end: around.end, ctx, expr: true })
+            // a step each time the arrow runs, even on a line that has one already (the statement around it)
+            probe(body.loc.start.line, around.start, namesIn(scopes), ctx, fn)
+          }
         }
       }
       if (node.type === "BlockStatement" && scopes.length) {
-        node.body.forEach((st) => {
-          const line = st.loc.start.line
-          if (probes.has(line)) return
-          const names = [...new Set(scopes.flat())].filter((n) => /^[\w$]+$/.test(n) && !n.startsWith("__dbg"))
-          probes.set(line, { line, offset: st.start, names, ctx })
-        })
+        node.body.forEach((st) => probe(st.loc.start.line, st.start, namesIn(scopes), ctx, fn))
       }
-      childNodes(node).forEach((child) => visit(child, node, scopes, ctx))
-    })(ast, null, [], null)
-    return { probes, wraps }
+      childNodes(node).forEach((child) => visit(child, node, scopes, ctx, fn))
+    })(ast, null, [], null, 0)
+    return { probes, all, wraps }
+  }
+
+  // Where an arrow's expression body starts and ends, with the parentheses around it: `(r) => ({ id: r.id })` gives
+  // the text from after `=>` to after the `)`. null if it can't be told safely (a comment in the way).
+  function exprBody(src, fn) {
+    const body = fn.body
+    const arrow = src.lastIndexOf("=>", body.start)
+    if (arrow < fn.start) return null
+    const before = src.slice(arrow + 2, body.start)
+    if (!/^[\s(]*$/.test(before)) return null
+    const parens = (before.match(/\(/g) || []).length
+    let end = body.end
+    for (let k = 0; k < parens; k++) {
+      const m = /^\s*\)/.exec(src.slice(end))
+      if (!m) return null
+      end += m[0].length
+    }
+    return { start: arrow + 2, end }
   }
 
   // Inserts the probes and enter()/exit() without adding a newline, so the line numbers stay the same.
   function instrument(name, src, analysis) {
     const q = JSON.stringify(name)
-    const inserts = []
+    const inserts = [] // [offset, order at the same offset, text, outer first]
+    const bp = (p) => `;__dbg_bp(${q},${p.line},(__dbgx)=>eval(__dbgx),${JSON.stringify(p.names)});`
+    const exprProbes = new Map(analysis.all.filter((p) => analysis.wraps.some((w) => w.expr && w.start === p.offset)).map((p) => [p.offset, p]))
     analysis.wraps.forEach((w) => {
-      inserts.push([w.start, 0, `/*@dbg*/;__dbg_enter(${q},${JSON.stringify(w.ctx)});try{/*@/dbg*/`])
-      inserts.push([w.end, 2, `/*@dbg*/}finally{__dbg_exit()}/*@/dbg*/`])
+      if (w.expr) {
+        const p = exprProbes.get(w.start)
+        inserts.push([w.start, 0, `/*@dbg*/{;__dbg_enter(${q},${JSON.stringify(w.ctx)});try{${p ? bp(p) : ""}return (/*@/dbg*/`, w.start])
+        inserts.push([w.end, 2, `/*@dbg*/)}finally{__dbg_exit()}}/*@/dbg*/`, w.start])
+        return
+      }
+      inserts.push([w.start, 0, `/*@dbg*/;__dbg_enter(${q},${JSON.stringify(w.ctx)});try{/*@/dbg*/`, w.start])
+      inserts.push([w.end, 2, `/*@dbg*/}finally{__dbg_exit()}/*@/dbg*/`, w.start])
     })
-    analysis.probes.forEach((p) => {
-      inserts.push([p.offset, 1, `/*@dbg*/;__dbg_bp(${q},${p.line},(__dbgx)=>eval(__dbgx),${JSON.stringify(p.names)});/*@/dbg*/`])
+    analysis.all.forEach((p) => {
+      if (exprProbes.get(p.offset) === p) return // written inside its arrow's block above
+      inserts.push([p.offset, 1, `/*@dbg*/${bp(p)}/*@/dbg*/`, 0])
     })
     let out = src
+    // from the end, so offsets stay right; at one offset, what's applied first ends up last: a closing `}` of an
+    // outer function after an inner one's (`a => b => c` ends both at the same place)
     inserts
-      .sort((a, b) => b[0] - a[0] || b[1] - a[1])
+      .sort((a, b) => b[0] - a[0] || b[1] - a[1] || a[3] - b[3])
       .forEach(([offset, , text]) => (out = out.slice(0, offset) + text + out.slice(offset)))
     return out
   }

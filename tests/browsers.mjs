@@ -336,6 +336,37 @@ try {
   for (let i = 0; i < 30 && !/Finished/.test(r.state); i++) r = { ...r, state: (await key("F8")).state }
   check("dry run: rolled back, same as on the server", /rolled back/.test(r.out) && r.before === r.after && r.dry && /same as on the server/.test(r.state), r)
 
+  // 6a. array methods on a list from Go (records.map(fn)): a breakpoint on the line stops at the statement, then once
+  // in the callback for each element; Step Over skips the callbacks
+  await d.run(`localStorage.setItem("dbg2.breakpoints", JSON.stringify([{ file: "main.pb.js", line: 38 }])); return true`)
+  await d.goto(U + "/debug/")
+  r = await d.run(`
+    const $ = (id) => document.getElementById(id)
+    const wait = async (f, ms = 15000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timeout: " + f); await new Promise((r) => setTimeout(r, 50)) } }
+    await wait(() => state.files && state.files.length)
+    await new Promise((r) => setTimeout(r, 1200))
+    $("req-method").value = "GET"; $("req-path").value = "/api/notes/stats"; $("req-body").value = ""; $("req-dry").checked = false
+    $("req-out").textContent = ""; $("req-send").click()
+    await wait(() => /^\\d{3} /.test($("req-out").textContent))
+    const items = JSON.parse($("req-out").textContent.slice($("req-out").textContent.indexOf("{"))).items.length
+    await wait(() => [...document.querySelectorAll("#recs li")].some((li) => li.textContent.includes("/api/notes/stats")))
+    ;[...document.querySelectorAll("#recs li")].find((li) => li.textContent.includes("/api/notes/stats")).querySelector("button").click()
+    await wait(() => state.rec && state.rec.path === "/api/notes/stats")
+    ${SNAP}; snap.items = items; document.activeElement && document.activeElement.blur(); return snap`)
+  const items = r.items
+  const stops = [`${r.line}:${r.depth}`]
+  r = await key("F6")
+  const over = r
+  r = await key("Shift+F8")
+  for (let i = 0; i < 40 && !/Finished/.test(r.state); i++) {
+    r = await key("F8")
+    if (!/Finished/.test(r.state)) stops.push(`${r.line}:${r.depth}`)
+  }
+  const want = ["38:1", ...Array(items).fill("38:2")]
+  check("array methods on a list from Go: stops in the callback once per element, same as on the server",
+    items > 0 && over.line === 39 && over.depth === 1 && stops.join(" ") === want.join(" ") && /same as on the server/.test(r.state),
+    { items, over: `${over.line}:${over.depth}`, stops: stops.join(" "), state: r.state })
+
   // 6b. pb_pages: a page endpoint (ES module syntax, load + get, a _private module, a +middleware.ts)
   await d.run(`localStorage.setItem("dbg2.breakpoints", JSON.stringify([{ file: "pb_pages/demo/summary.ts", line: 10 }])); return true`)
   await d.goto(U + "/debug/")

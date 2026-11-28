@@ -32,6 +32,16 @@ routerAdd("GET", "/api/notes/summary", (e) => {
   return e.json(200, { count: records.length, words, token })
 })
 
+// array methods with a callback on a list from Go: every element is recorded, the callbacks are stepped through
+routerAdd("GET", "/api/notes/stats", (e) => {
+  const records = $app.findRecordsByFilter("notes", "text != ''", "-id", 5, 0)
+  const items = records.map((r) => ({ id: r.id, text: r.getString("text") }))
+  const long = records.filter((r) => r.getString("text").length > 8)
+  const chars = records.reduce((sum, r) => sum + r.getString("text").length, 0)
+  const none = $app.findRecordsByFilter("notes", "id = ''", "", 1, 0).map((r) => r.id)
+  return e.json(200, { items, long: long.length, chars, none })
+})
+
 // runs inside $app.save(): a recording inside a recording
 onRecordCreate((e) => {
   const text = e.record.get("text")

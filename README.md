@@ -221,10 +221,11 @@ recorder knows a request is yours with **Only me**).
 6. A page: open `pb_pages/demo/summary.ts`, click line 10, and send `GET /demo/summary?t=my%20notes`. F5 steps into
    `pb_pages/demo/_private/fmt.js`.
 
-The demo app has `GET /api/hello/{name}` (with a helper in `lib/greet.js`), `POST /api/notes` (writes a record), and
-`GET /api/notes/summary`, plus an `onRecordCreate` hook for `notes`. Its pages: the endpoints `/demo/notes?q=milk`
-and `/demo/summary?t=…` (`import`/`export`, `load` + `get`, a `_private/` module), the page `/test/test?name=Ana`
-(`test.ts` with `load`, and the template `test.ejs`), and a global middleware in `pb_pages/_private/middleware.ts`.
+The demo app has `GET /api/hello/{name}` (with a helper in `lib/greet.js`), `POST /api/notes` (writes a record),
+`GET /api/notes/summary` and `GET /api/notes/stats` (`map`, `filter`, `reduce` on records), plus an `onRecordCreate`
+hook for `notes`. Its pages: the endpoints `/demo/notes?q=milk` and `/demo/summary?t=…` (`import`/`export`, `load` +
+`get`, a `_private/` module), the page `/test/test?name=Ana` (`test.ts` with `load`, and the template `test.ejs`), and
+a global middleware in `pb_pages/_private/middleware.ts`.
 
 ### Adding it to an existing PocketOne app
 
@@ -274,7 +275,7 @@ Remove these again to turn the debugger off completely (and put your middleware 
 
 | | Version |
 |---|---|
-| PocketOne | **0.0.1-alpha.13** (PocketBase 0.42.3, PocketPages 0.2.0), the release binary for macOS (darwin/amd64): `tests/browsers.mjs` 22/22 in Chrome 158 and Firefox 145, 21/21 + 1 known in Safari 26.6.2; `tests/engine.cjs` all recordings, hooks and pages, "same as on the server" (2026-11-27). Before: 0.0.1-alpha.9 |
+| PocketOne | **0.0.1-alpha.13** (PocketBase 0.42.3, PocketPages 0.2.0), the release binary for macOS (darwin/amd64): `tests/browsers.mjs` 23/23 in Chrome 158 and Firefox 145, 22/22 + 1 known in Safari 26.6.2; `tests/engine.cjs` all recordings, hooks and pages, "same as on the server" (2026-11-28). Before: 0.0.1-alpha.9 |
 | Browsers | **Google Chrome 158** (158.0.8127.37, V8), **Firefox 145.0** (SpiderMonkey), **Safari 26.6.2** (JavaScriptCore), on macOS. The replay runs in the browser's JS engine, not in PocketOne's QuickJS |
 | acorn | 8.19.0, included |
 | Node | 24.22.1, for `tests/engine.cjs` |
@@ -314,7 +315,9 @@ updates.
   its real app, so the rest would write outside the transaction. A handler that isn't `async` but returns a promise
   isn't detected: what it does after its first `await` is saved.
 - **Recordings live in memory**: a restart or a hooks reload (e.g. after you edit a hook file) clears them.
-- Arrow functions with an expression body (`(e) => e.json(...)`) have no line to stop on.
+- **One step per line in each function**: a breakpoint on `const items = records.map((r) => r.id)` stops at the
+  statement, then once in the callback for each element, but two statements of the same function on one line are
+  one step. An arrow's expression body after a comment (`(r) => /* … */ r.id`) has no step.
 - **Safari:** an error's stack trace (e.g. `new Error().stack` in Evaluate) has no file name for hook code, because
   Safari doesn't use `//# sourceURL` there. Web Inspector does show the files as `pb_hooks/…`.
 
