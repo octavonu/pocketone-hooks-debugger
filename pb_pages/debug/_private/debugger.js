@@ -373,7 +373,7 @@ function scrollToLine(line) {
 function renderBreakpoints() {
   const list = $("bplist")
   list.innerHTML = ""
-  $("bp-count").textContent = state.breakpoints.length ? `(${state.breakpoints.length})` : ""
+  $("bp-count").textContent = state.breakpoints.length ? String(state.breakpoints.length) : ""
   if (!state.breakpoints.length) {
     list.innerHTML = '<li class="muted">None. Click a line number.</li>'
     return
@@ -728,7 +728,7 @@ function renderLog() {
     return
   }
   const used = new Set(state.view ? state.view.used : state.trace ? state.trace.used : [])
-  $("log-count").textContent = `(${state.rec.log.length})`
+  $("log-count").textContent = String(state.rec.log.length)
   ol.innerHTML = state.rec.log
     .map((x, i) => {
       let a = x.err ? "throws " + x.err : x.go ? "‹" + x.go + "›" : x.ref ? "→ " + x.ref : x.u ? "undefined" : JSON.stringify(x.v)

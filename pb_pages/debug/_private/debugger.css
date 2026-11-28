@@ -195,7 +195,7 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 /* Debug panel */
 .panel section { border-bottom: 1px solid var(--border); padding-bottom: 12px; }
 .panel section.dbg-head { padding: 6px 8px 10px; }
-.dbg-head .iconbar { padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
+.dbg-head .iconbar { flex-wrap: wrap; row-gap: 6px; padding-bottom: 6px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
 .status { padding: 0 6px; }
 .status .where { font-family: var(--mono); font-size: .85rem; margin: 2px 0 0; overflow-wrap: anywhere; }
 .status .state { font-weight: 600; }
@@ -208,18 +208,31 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 .stack .fn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .stack .loc { color: var(--muted); white-space: nowrap; }
 
-.ptabs { display: flex; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--surface); }
+/* The tab row never makes the panel wider: on a narrow panel it scrolls by itself (no bar shown), and the panel
+   itself never scrolls sideways (a click on a tab past the edge used to cut the left side off everything). */
+.ptabs {
+  display: flex; padding: 0 8px; border-bottom: 1px solid var(--border); background: var(--surface);
+  overflow-x: auto; scrollbar-width: none;
+}
+.ptabs::-webkit-scrollbar { display: none; }
 .ptab {
-  background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 7px 10px;
-  color: var(--muted); font-size: .78rem; font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+  flex: none; white-space: nowrap;
+  background: none; border: 0; border-bottom: 2px solid transparent; border-radius: 0; padding: 7px 7px;
+  color: var(--muted); font-size: .76rem; font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
 }
 .ptab:hover:not(:disabled) { color: var(--text); }
 .ptab.active { color: var(--text); border-bottom-color: var(--accent); }
-.ptab .count { font-weight: 400; color: var(--muted); }
+/* the count as a small badge (no brackets), so the four tabs fit a 380 px panel */
+.ptab .count { font-weight: 500; color: var(--muted); letter-spacing: 0; font-size: .7rem; }
+.ptab .count:not(:empty) { margin-left: 3px; padding: 0 5px; border-radius: 8px; background: var(--surface-2); }
 /* The panel is a column of the window's height: the header and the status keep their size, the response box (max
    30vh), the tab's content (the rest, at least ~10 lines) and "Send a request" (folds, max 40%) each scroll by
    themselves, so nothing pushes the others off the screen. */
-.panel { display: flex; flex-direction: column; overflow: hidden; }
+.panel { display: flex; flex-direction: column; overflow: hidden; overflow: clip; container-type: inline-size; }
+/* a narrow panel: tab names in normal case (uppercase is wider), so all four fit with their counts */
+@container (max-width: 470px) {
+  .ptab { text-transform: none; letter-spacing: 0; font-size: .8rem; padding: 7px 6px; }
+}
 .panel > * { flex: none; min-height: 0; }
 .panel > .ptab-pane { flex: 1 1 180px; min-height: 180px; }
 .panel > .runner-box[open] { flex: 0 1 auto; max-height: 40%; overflow: auto; }
