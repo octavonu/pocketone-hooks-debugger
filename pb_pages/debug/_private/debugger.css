@@ -216,7 +216,22 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 .ptab:hover:not(:disabled) { color: var(--text); }
 .ptab.active { color: var(--text); border-bottom-color: var(--accent); }
 .ptab .count { font-weight: 400; color: var(--muted); }
-.ptab-pane { min-height: 140px; max-height: 45vh; overflow: auto; padding: 0 0 10px; border-bottom: 1px solid var(--border); }
+/* The panel is a column of the window's height: the header and the status keep their size, the response box (max
+   30vh), the tab's content (the rest, at least ~10 lines) and "Send a request" (folds, max 40%) each scroll by
+   themselves, so nothing pushes the others off the screen. */
+.panel { display: flex; flex-direction: column; overflow: hidden; }
+.panel > * { flex: none; min-height: 0; }
+.panel > .ptab-pane { flex: 1 1 180px; min-height: 180px; }
+.panel > .runner-box[open] { flex: 0 1 auto; max-height: 40%; overflow: auto; }
+.runner-box { border-top: 1px solid var(--border); }
+.runner-box > summary { list-style: none; cursor: pointer; display: flex; align-items: baseline; position: sticky; top: 0; background: var(--surface); z-index: 1; }
+.runner-box > summary::-webkit-details-marker { display: none; }
+.runner-box > summary::before { content: "▾"; color: var(--muted); padding: 12px 0 6px 14px; font-size: .72rem; }
+.runner-box:not([open]) > summary::before { content: "▸"; }
+.runner-box > summary h2 { padding-left: 6px; }
+.runner-box .runner { padding-bottom: 12px; }
+.stack { max-height: 25vh; overflow: auto; }
+.ptab-pane { overflow: auto; padding: 0 0 10px; }
 .ptab-pane > .muted, .ptab-pane > .bplist, .ptab-pane > .console { margin-top: 8px; }
 
 /* Variables tree table */
@@ -315,7 +330,7 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 .result .resp[open] .resp-line { visibility: hidden; }
 .result .resp-size { white-space: nowrap; }
 .result .resp-body { position: relative; margin: 4px 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
-.result .resp-body pre { margin: 0; padding: 6px 8px; max-height: 40vh; overflow: auto; white-space: pre; font: inherit; }
+.result .resp-body pre { margin: 0; padding: 6px 8px; max-height: 30vh; overflow: auto; white-space: pre; font: inherit; }
 .result .resp-copy {
   position: absolute; top: 4px; right: 14px; font: 12px/1.4 system-ui, -apple-system, sans-serif; padding: 1px 8px; cursor: pointer;
   border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text);
@@ -327,6 +342,9 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 .log li { display: grid; grid-template-columns: 2.4em minmax(0, 1fr); gap: 6px; padding: 2px 14px 2px 6px; border-bottom: 1px solid var(--surface-2); }
 .log li .n { color: var(--muted); text-align: right; }
 .log li .k { overflow-wrap: anywhere; }
+/* a long key (a big argument) or answer: 3 lines, all of it on click */
+.log li .long:not(.full) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; cursor: pointer; }
+.log li .long.full { cursor: pointer; }
 .log li .a { grid-column: 2; color: var(--muted); overflow-wrap: anywhere; }
 .log li.used { background: var(--accent-soft); }
 .log li.now { box-shadow: inset 3px 0 0 var(--accent); }
@@ -335,7 +353,7 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 @media (max-width: 1100px) {
   .main { grid-template-columns: 200px minmax(0, 1fr); }
   .splitter { display: none; }
-  .panel { grid-column: 1 / -1; border-top: 1px solid var(--border); max-height: 50vh; }
+  .panel { grid-column: 1 / -1; border-top: 1px solid var(--border); height: 70vh; }
   .app { height: auto; min-height: 100%; }
 }
 @media (max-width: 700px) {

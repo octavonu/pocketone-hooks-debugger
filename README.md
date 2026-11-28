@@ -344,8 +344,12 @@ give, including request headers, cookies, bodies and records. It:
 - never sends anything anywhere: it doesn't use `$http`, `$os` or files. The recordings are in
   `globalThis.__dbg`, and the debugger's pages show them only to a signed-in superuser. (Your own hook and page code
   runs in the same JS VM, so it could read them too, like anything else there.)
-- masks the `Authorization`, `Cookie` and `Set-Cookie` headers in the views. They stay in the recording, because the
-  replay needs the same values.
+- masks the `Authorization`, `Cookie` and `Set-Cookie` headers in the views.
+- **masks tokens in the whole recording**: what the handler reads from a cookie or from an `Authorization`, `Cookie`
+  or `X-Dbg` header, and every JWT anywhere in the recording, become `‹token 1 masked›`, `‹token 2 masked›`, …: in
+  the answers and also in later calls that get them (e.g. `findAuthRecordByToken("‹token 1 masked›", "auth")`).
+  The same mask is used everywhere, so the replay, which passes the masked answer on, still matches. For
+  `Bearer eyJ…` only the token part is masked.
 - **masks secrets in the whole recording** before a page can see it: private keys in PEM (`-----BEGIN … PRIVATE
   KEY-----`) become `‹private key masked›`, and the values of environment variables whose names say they are secret
   (`…KEY`, `…SECRET`, `…TOKEN`, `…PASSWORD`, e.g. a master key your hooks read with `process.env`) become

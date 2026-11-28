@@ -105,6 +105,41 @@ function __dbgSecretValues() {
   return out
 }
 
+// Tokens in a recording: what the handler read from a cookie or an Authorization / Cookie / X-Dbg header, and every
+// JWT (eyJ….….…) anywhere in it. Each becomes "‹token N masked›" everywhere (answers, keys, snapshots, response): the
+// same text in every place, so the replay, which passes on the masked answer, builds the same masked keys.
+const DBG_TOKEN_KEY = /cookie|authorization|x-dbg/i
+const DBG_JWT = /eyJ[\w-]{6,}\.[\w-]{6,}\.[\w-]{6,}/g
+const DBG_HAS_JWT = new RegExp(DBG_JWT.source) // no g: test() keeps no state
+
+function __dbgTokens(rec) {
+  const found = []
+  const add = (v) => {
+    if (typeof v === "string" && v.length >= 12 && found.indexOf(v) === -1) found.push(v)
+  }
+  // a cookie's or header's value: only the credential, so "Bearer ‹token 1 masked›" still gives the same masked
+  // token when the handler cuts off "Bearer " (a JWT inside it is found by the walk below)
+  for (const x of rec.log || []) {
+    if (typeof x.v !== "string" || !DBG_TOKEN_KEY.test(x.k) || DBG_HAS_JWT.test(x.v)) continue
+    const scheme = /^[A-Za-z]+ (\S+)$/.exec(x.v)
+    add(scheme ? scheme[1] : x.v)
+  }
+  const walk = (v, seen) => {
+    if (typeof v === "string") {
+      const m = v.match(DBG_JWT)
+      if (m) m.forEach(add)
+    } else if (v !== null && typeof v === "object" && !seen.has(v)) {
+      seen.add(v)
+      for (const k of Object.keys(v)) {
+        walk(k, seen)
+        walk(v[k], seen)
+      }
+    }
+  }
+  walk(rec, new Set())
+  return found.map((v, i) => [`token ${i + 1}`, v])
+}
+
 function __dbgScrubString(str, secrets) {
   if (typeof str !== "string" || str.length < 12) return str
   let s = str.replace(DBG_PEM_PRIVATE, "‹private key masked›")
@@ -308,7 +343,11 @@ function __dbgRecorder() {
       })
       .join(",")
 
-  const typeOf = (v) => (__dbgIsGo(v) ? String(v).slice(4, -1) : Array.isArray(v) ? "array" : typeof v)
+  // a Go type's name; a list from Go is named by its first element ("[]*core.Record"), not by String() of all of them
+  const typeOf = (v) => {
+    if (Array.isArray(v)) return v.length && __dbgIsGo(v[0]) ? "[]" + String(v[0]).slice(4, -1) : "array"
+    return __dbgIsGo(v) ? String(v).slice(4, -1) : typeof v
+  }
 
   // primitive: its value; object: its type and a snapshot to show, and it's wrapped (the browser gets a fake)
   // an error keeps its own fields (e.g. a WasmError's code, retryable, module), so the replay can throw the same
@@ -469,7 +508,9 @@ function __dbgRun(info, handler, args, setup) {
     globalThis.Date = outerDate
     if (err) rec.error = String(err)
     rec.ms = __dbgRealNow() - Date.parse(rec.at)
-    __dbgScrub(rec, __dbgSecretValues())
+    // longest first: a cookie's value may hold a JWT that's also on the list
+    const secrets = __dbgSecretValues().concat(__dbgTokens(rec)).sort((a, b) => b[1].length - a[1].length)
+    __dbgScrub(rec, secrets)
     __dbgRecs.unshift(rec)
     if (__dbgRecs.length > DBG_MAX) __dbgRecs.pop()
   }

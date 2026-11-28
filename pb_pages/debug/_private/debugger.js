@@ -653,7 +653,9 @@ function prettyResponse(text) {
 }
 
 const size = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`)
-let responseOpen = false // the response box stays as the user left it, from one replay to the next
+// the response box: open unless the user folded it (remembered in this browser)
+const RESP_KEY = "dbg2.responseOpen"
+let responseOpen = localStorage.getItem(RESP_KEY) !== "0"
 
 function renderResult() {
   const t = state.trace
@@ -674,7 +676,14 @@ function renderResult() {
   else if (t.unused.length) parts.push(`<div class="muted">${t.unused.length} recorded answer(s) not asked for (has the file changed since?)</div>`)
   $("result").innerHTML = parts.join("")
   const box = $("result").querySelector(".resp")
-  if (box) box.addEventListener("toggle", () => (responseOpen = box.open))
+  if (box) {
+    box.addEventListener("toggle", () => {
+      responseOpen = box.open
+      try {
+        localStorage.setItem(RESP_KEY, responseOpen ? "1" : "0")
+      } catch {}
+    })
+  }
   const copy = $("result").querySelector(".resp-copy")
   if (copy) {
     copy.addEventListener("click", async () => {
@@ -723,8 +732,10 @@ function renderLog() {
   ol.innerHTML = state.rec.log
     .map((x, i) => {
       let a = x.err ? "throws " + x.err : x.go ? "‹" + x.go + "›" : x.ref ? "→ " + x.ref : x.u ? "undefined" : JSON.stringify(x.v)
+      if (a === undefined) a = x.template ? "(the template starts here)" : ""
       if (SECRET.test(x.k) && a.length > 16) a = a.slice(0, 16) + "… (masked)"
-      return `<li class="${used.has(i) ? "used" : ""}"><span class="n">${i + 1}</span><span class="k">${esc(x.k)}</span><span class="a">${esc(a)}</span></li>`
+      const long = (text) => (text.length > 240 ? ' long" title="Click to show all of it, or less' : "")
+      return `<li class="${used.has(i) ? "used" : ""}"><span class="n">${i + 1}</span><span class="k${long(x.k)}">${esc(x.k)}</span><span class="a${long(a)}">${esc(a)}</span></li>`
     })
     .join("")
 }
@@ -1292,6 +1303,22 @@ $("pause-for").addEventListener("click", (e) => {
   } catch {}
   if (heartbeatTimer) heartbeat()
 })
+// Recorded tab: a long key or answer shows 3 lines; a click shows all of it, or less again
+$("log").addEventListener("click", (ev) => {
+  const k = ev.target.closest(".long")
+  if (k && !String(window.getSelection())) k.classList.toggle("full")
+})
+// "Send a request" folds; this browser remembers it
+{
+  const RUNNER_KEY = "dbg2.runnerOpen"
+  const box = $("runner-box")
+  if (localStorage.getItem(RUNNER_KEY) === "0") box.open = false
+  box.addEventListener("toggle", () => {
+    try {
+      localStorage.setItem(RUNNER_KEY, box.open ? "1" : "0")
+    } catch {}
+  })
+}
 $("btn-token").addEventListener("click", async () => {
   try {
     await navigator.clipboard.writeText(`X-Dbg: ${TOKEN}`)
