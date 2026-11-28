@@ -208,16 +208,29 @@ const __dbgRecs = []
 let __dbgSeq = 0
 let __dbgDepth = 0 // recordings in progress (a hook inside $app.save of a recorded handler)
 
-// The globals a handler may get Go answers from; each is swapped for a recording wrapper while a handler runs.
+// The globals a handler may get Go answers from; each is swapped for a recording wrapper while a handler runs (and
+// the replay fakes the same names). Not the error classes (BadRequestError, …) or Middleware: those objects go back
+// to Go (thrown, or passed to routerAdd), which must get the real ones.
 const __dbgGlobals = Object.keys(globalThis)
   .filter((k) => k.startsWith("$"))
-  .concat(["Record", "Collection", "DynamicModel", "toString", "readerToString", "sleep", "arrayOf"])
+  .concat(["Record", "Collection", "DynamicModel", "toString", "readerToString", "toBytes", "unmarshal", "sleep",
+    "arrayOf", "nullString", "nullInt", "nullFloat", "nullBool", "nullArray", "nullObject", "DateTime", "Timezone",
+    "Cookie", "MailerMessage", "FieldsList", "Field", "NumberField", "BoolField", "TextField", "URLField", "EmailField",
+    "EditorField", "PasswordField", "DateField", "AutodateField", "JSONField", "RelationField", "SelectField",
+    "FileField", "GeoPointField"])
   .filter((k) => globalThis[k] != null)
 const __dbgReal = Object.fromEntries(__dbgGlobals.map((k) => [k, globalThis[k]]))
 // proxy -> the real value, for every recorder (a nested recording must wrap the real $app, not a proxy)
 const __dbgRealOf = new WeakMap()
 const __dbgRealNow = Date.now
+const __dbgRealDate = Date // the recorder's own times: never recorded
 const __dbgRealRandom = Math.random
+// Date while recording: `new Date()` and `Date()` (now) take the time from Date.now, which is recorded; with an
+// argument, as it is. The replay's Date does the same.
+const __dbgDate = new Proxy(Date, {
+  construct: (t, args, nt) => Reflect.construct(t, args.length ? args : [t.now()], nt),
+  apply: (t) => new t(t.now()).toString(),
+})
 
 function __dbgIsGo(v) {
   if (v === null || (typeof v !== "object" && typeof v !== "function")) return false
@@ -228,7 +241,6 @@ function __dbgIsGo(v) {
   }
 }
 
-// Has the object a property a Proxy can't answer with another value (not writable and not configurable)?
 // Array methods that run on a list from Go as on a JS copy of it (see wrap); replay.js has the same list
 const __dbgArrayMethods = new Set(["map", "filter", "forEach", "find", "findIndex", "findLast", "findLastIndex", "some",
   "every", "reduce", "reduceRight", "flatMap", "includes", "indexOf", "lastIndexOf", "join", "slice", "at", "entries",
@@ -240,6 +252,7 @@ function __dbgElements(p) {
   return out
 }
 
+// Has the object a property a Proxy can't answer with another value (not writable and not configurable)?
 const __dbgFrozen = new WeakMap()
 function __dbgHasFrozen(v) {
   if (v === null || (typeof v !== "object" && typeof v !== "function")) return false
@@ -429,7 +442,7 @@ function __dbgRecorder() {
 function __dbgRun(info, handler, args, setup) {
   if (!__dbgShouldRecord(args[0])) return handler(...args)
   const r = __dbgRecorder()
-  const rec = { id: ++__dbgSeq, ...info, at: new Date().toISOString(), log: r.log }
+  const rec = { id: ++__dbgSeq, ...info, at: new __dbgRealDate(__dbgRealNow()).toISOString(), log: r.log }
   if (args[0] != null && typeof args[0] === "object") rec.root = { go: r.typeOf(args[0]), view: __dbgView(args[0]) }
   const outer = Object.fromEntries(__dbgGlobals.map((k) => [k, globalThis[k]]))
   const outerNow = Date.now
@@ -438,8 +451,10 @@ function __dbgRun(info, handler, args, setup) {
   // wrap that one, not the $app from when this file loaded, or a hook inside a transaction would wait for it forever.
   const appNow = __dbgRealOf.get(globalThis.$app) || globalThis.$app || __dbgReal.$app
   for (const k of __dbgGlobals) globalThis[k] = r.wrap(k === "$app" ? appNow : __dbgReal[k], k)
+  const outerDate = globalThis.Date
   Date.now = r.wrap(__dbgRealNow, "Date.now")
   Math.random = r.wrap(__dbgRealRandom, "Math.random")
+  globalThis.Date = __dbgDate
   __dbgDepth++
   let undo = null
   let finished = false
@@ -451,6 +466,7 @@ function __dbgRun(info, handler, args, setup) {
     for (const k of __dbgGlobals) globalThis[k] = outer[k]
     Date.now = outerNow
     Math.random = outerRandom
+    globalThis.Date = outerDate
     if (err) rec.error = String(err)
     rec.ms = __dbgRealNow() - Date.parse(rec.at)
     __dbgScrub(rec, __dbgSecretValues())

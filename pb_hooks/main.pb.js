@@ -39,7 +39,9 @@ routerAdd("GET", "/api/notes/stats", (e) => {
   const long = records.filter((r) => r.getString("text").length > 8)
   const chars = records.reduce((sum, r) => sum + r.getString("text").length, 0)
   const none = $app.findRecordsByFilter("notes", "id = ''", "", 1, 0).map((r) => r.id)
-  return e.json(200, { items, long: long.length, chars, none })
+  const at = new Date().toISOString() // the time comes from Date.now, which is recorded
+  const bytes = toBytes("hello").length // a P1 global, like toString
+  return e.json(200, { items, long: long.length, chars, none, at, bytes })
 })
 
 // runs inside $app.save(): a recording inside a recording

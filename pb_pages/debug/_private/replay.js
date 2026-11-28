@@ -491,7 +491,12 @@
       routerUse: noop,
       cronRemove: noop,
       migrate: noop,
-      Date: new Proxy(Date, { get: (t, k) => (k === "now" ? fakeGlobal("Date.now") : Reflect.get(t, k)) }),
+      // as in the recorder: Date.now is recorded, and `new Date()` / `Date()` (now) take their time from it
+      Date: new Proxy(Date, {
+        get: (t, k) => (k === "now" ? fakeGlobal("Date.now") : Reflect.get(t, k)),
+        construct: (t, args, nt) => Reflect.construct(t, args.length ? args : [fakeGlobal("Date.now")()], nt),
+        apply: (t) => new t(fakeGlobal("Date.now")()).toString(),
+      }),
       Math: new Proxy(Math, { get: (t, k) => (k === "random" ? fakeGlobal("Math.random") : Reflect.get(t, k)) }),
       require(path) {
         return load(resolve(String(path), "")).exports

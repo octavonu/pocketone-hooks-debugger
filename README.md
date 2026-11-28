@@ -11,9 +11,9 @@ step back.
 ## How it works
 
 1. **Record.** While a debugger tab is open, `pb_hooks/00_dbg.pb.js` records each run of a handler: every answer
-   it gets from Go (`e`, `$app`, `Record`, `$security`, …, `Date.now()`, `Math.random()`), in order. Page runs
-   come in through `pb_pages/+middleware.ts`, and for them it records what `ctx` answers (`ctx.req`, `ctx.res`,
-   `ctx.app`, …) the same way. With **dry run**, a route's handler runs inside a database transaction that is then
+   it gets from Go (`e`, `$app`, `Record`, `$security`, `toBytes()`, …, `Date.now()` and `new Date()`,
+   `Math.random()`), in order. Page runs come in through `pb_pages/+middleware.ts`, and for them it records what
+   `ctx` answers (`ctx.req`, `ctx.res`, `ctx.app`, …) the same way. With **dry run**, a route's handler runs inside a database transaction that is then
    rolled back, so nothing is saved.
 2. **Replay.** You pick a recording. The browser runs the same hook or page files against fakes that give back
    exactly those answers, so the code takes the same path. Nothing reaches the server, so no write happens twice.
@@ -304,7 +304,9 @@ updates.
 - **Evaluate** runs in the browser. A Go method the handler called gives its recorded answer, which may be from later
   in the run (e.g. `record.get("text")` before `$app.save()` shows the value after the save hooks). Properties the
   handler never read come from the snapshot. Methods it never called aren't available.
-- **Not recorded yet:** middlewares (`routerUse` and a route's own middlewares), and `new Date()` without arguments.
+- **Not recorded yet:** middlewares (`routerUse` and a route's own middlewares), and the classes whose objects go back
+  to Go: the error classes (`BadRequestError`, …) and `Middleware`. The replay doesn't know these yet, so a handler
+  that makes one ends there with a `ReferenceError`.
   The replay skips a route's middlewares: what top-level code gets from Go while the hook files load (e.g.
   `$apis.requireSuperuserAuth()` passed to `routerAdd`) is a stand-in that does nothing.
 - **Go values inside your own objects** (e.g. `e.json(200, { out })`, where `out` came from Go) are shown by their
