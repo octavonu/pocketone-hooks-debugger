@@ -913,7 +913,9 @@ async function sendRequest() {
     await heartbeat()
   }
   setTokenCookie()
-  const before = state.latest
+  // the highest recording id so far (not recs[0]: the list is in the order runs finished, and a hook inside a run,
+  // e.g. onRecordCreate inside $app.save(), gets a higher id but finishes first)
+  const before = Math.max(0, ...state.recs.map((r) => r.id))
   let outcome = { dry: false }
   const t0 = performance.now()
   try {

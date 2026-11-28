@@ -238,7 +238,10 @@ recorder knows a request is yours with **Only me**).
 
 The demo app has `GET /api/hello/{name}` (with a helper in `lib/greet.js`), `POST /api/notes` (writes a record),
 `GET /api/notes/summary` and `GET /api/notes/stats` (`map`, `filter`, `reduce` on records), plus an `onRecordCreate`
-hook for `notes`. Its pages: the endpoints `/demo/notes?q=milk` and `/demo/summary?t=…` (`import`/`export`, `load` +
+hook for `notes`. `pb_hooks/notes_more.pb.js` has routes shaped like a real app's, for the dry run: a global
+`routerUse(new Middleware(…))`, `POST /api/notes/secure` (behind `$apis.requireSuperuserAuth()`), an `async`
+`POST /api/notes/slow`, `POST /api/notes/backup` (an HTTP call to `DEMO_PING_URL`, and a file written and removed:
+what a rollback can't undo), and `PATCH` / `DELETE /api/notes/{id}`. Its pages: the endpoints `/demo/notes?q=milk` and `/demo/summary?t=…` (`import`/`export`, `load` +
 `get`, a `_private/` module), the page `/test/test?name=Ana` (`test.ts` with `load`, and the template `test.ejs`), and
 a global middleware in `pb_pages/_private/middleware.ts`.
 
@@ -281,8 +284,8 @@ Remove these again to turn the debugger off completely (and put your middleware 
 | `pb_pages/debug/_private/debugger.js`, `debugger.css` | The UI. `index.ejs` writes these three files into the page, so only a signed-in superuser gets them (`_private/` is never served). |
 | `pb_pages/debug/_private/acorn.js`, `acorn.LICENSE` | [acorn](https://github.com/acornjs/acorn) 8.19.0, the JavaScript parser the replay and the syntax highlighting use: `dist/acorn.js` from the npm package, unchanged, and its MIT license. Included so there's nothing to install and the debugger works offline. |
 | `tests/engine.cjs` | Replays every recording of a running app in Node: `EMAIL=… PASSWORD=… node tests/engine.cjs`. Uses the same `acorn.js`, so there's nothing to install. |
-| `tests/browsers.mjs` | Tests the whole flow in Chrome, Firefox or Safari on macOS, with real key presses: `BROWSER=chrome` (or `firefox`, `safari`) `EMAIL=… PASSWORD=… node tests/browsers.mjs`. Nothing to install: it uses the browser's built-in WebDriver (for Safari, turn it on once with `sudo safaridriver --enable`). It clears the recordings and creates a note, so use it on the demo app. |
-| `pb_hooks/main.pb.js`, `pb_hooks/lib/greet.js`, `pb_migrations/` | The demo app. |
+| `tests/browsers.mjs` | Tests the whole flow in Chrome, Firefox or Safari on macOS, with real key presses: `BROWSER=chrome` (or `firefox`, `safari`) `EMAIL=… PASSWORD=… node tests/browsers.mjs`. Nothing to install: it uses the browser's built-in WebDriver (for Safari, turn it on once with `sudo safaridriver --enable`). It clears the recordings and creates a note, so use it on the demo app. It covers the dry run on each kind of demo route (rolled back, refused, a 401 before the handler, what wasn't undone, the real-run dialog). It listens on 127.0.0.1:8099 for the backup route's HTTP call. `URL=…` for another server, e.g. PocketOne alpha.14 (`pockethost serve --http 127.0.0.1:8096 --dir <a copy of pb_data>`). |
+| `pb_hooks/main.pb.js`, `pb_hooks/notes_more.pb.js`, `pb_hooks/lib/greet.js`, `pb_migrations/` | The demo app. |
 | `pb_pages/_private/middleware.ts`, `pb_pages/demo/`, `pb_pages/test/` | The demo app's pages: a global middleware, two endpoints, and a page with a template. |
 | `docs/demo.gif`, `docs/screenshot.jpg` | The pictures in this README. |
 
@@ -290,7 +293,7 @@ Remove these again to turn the debugger off completely (and put your middleware 
 
 | | Version |
 |---|---|
-| PocketOne | **0.0.1-alpha.13** (PocketBase 0.42.3, PocketPages 0.2.0), the release binary for macOS (darwin/amd64): `tests/browsers.mjs` 25/25 in Chrome 158 and Firefox 145, 24/24 + 1 known in Safari 26.6.2; `tests/engine.cjs` all recordings, hooks and pages, "same as on the server" (2026-11-28). Before: 0.0.1-alpha.9 |
+| PocketOne | **0.0.1-alpha.13** (PocketBase 0.42.3, PocketPages 0.2.0), the release binary for macOS (darwin/amd64), and **0.0.1-alpha.14** (`pockethost` 5.0.0-alpha.12 from Homebrew, the version PocketHost runs): in both, `tests/browsers.mjs` 29/29 in Chrome 158 and Firefox 145, 28/28 + 1 known in Safari 26.6.2; `tests/engine.cjs` all recordings, hooks and pages, "same as on the server" (2026-11-28). Before: 0.0.1-alpha.9 |
 | Browsers | **Google Chrome 158** (158.0.8127.37, V8), **Firefox 145.0** (SpiderMonkey), **Safari 26.6.2** (JavaScriptCore), on macOS. The replay runs in the browser's JS engine, not in PocketOne's QuickJS |
 | acorn | 8.19.0, included |
 | Node | 24.22.1, for `tests/engine.cjs` |

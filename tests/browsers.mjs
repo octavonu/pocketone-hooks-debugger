@@ -8,13 +8,22 @@
 //   FIREFOX=<path> if it isn't in /Applications.
 // - Safari: safaridriver, built into macOS. Turn it on once: sudo safaridriver --enable
 // Like tests/engine.cjs it only connects to URL (default http://127.0.0.1:8094). It clears the recordings and
-// creates a note through POST /api/notes, so use it on the demo app or a test app, not on real data.
+// creates a note through POST /api/notes, so use it on the demo app or a test app, not on real data. It also listens
+// on 127.0.0.1:8099 for the demo's POST /api/notes/backup, which "tells another server" (DEMO_PING_URL).
 import { spawn } from "node:child_process"
+import { createServer } from "node:http"
 import { mkdtempSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
 const U = process.env.URL || "http://127.0.0.1:8094"
+// the "other server" of POST /api/notes/backup: counts the calls it gets
+let pings = 0
+const pingServer = createServer((req, res) => {
+  pings++
+  req.resume()
+  res.end("pong")
+}).listen(8099, "127.0.0.1")
 const BROWSER = process.env.BROWSER
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const K = { F5: "\uE035", F6: "\uE036", F7: "\uE037", F8: "\uE038", Shift: "\uE008", Enter: "\uE007" } // WebDriver key codes
@@ -400,6 +409,84 @@ try {
     items > 0 && over.line === 39 && over.depth === 1 && stops.join(" ") === want.join(" ") && /same as on the server/.test(r.state),
     { items, over: `${over.line}:${over.depth}`, stops: stops.join(" "), state: r.state })
 
+  // 6c. the demo's other routes (pb_hooks/notes_more.pb.js), shaped like a real app's: a global routerUse(new
+  // Middleware), a route behind requireSuperuserAuth, an async route, side effects a rollback can't undo, PATCH and
+  // DELETE. Each with the note count before and after.
+  await d.run(`localStorage.setItem("dbg2.breakpoints", "[]"); localStorage.removeItem("dbg2.examples"); return true`)
+  await d.goto(U + "/debug/")
+  const SEND = `
+    const $ = (id) => document.getElementById(id)
+    const wait = async (f, ms = 15000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timeout: " + f); await new Promise((r) => setTimeout(r, 50)) } }
+    const count = async () => (await (await fetch("/api/collections/notes/records?perPage=1", { headers: { Authorization: DBG.token } })).json()).totalItems
+    const note = async (id) => (await fetch("/api/collections/notes/records/" + id, { headers: { Authorization: DBG.token } })).status === 200
+    // sends through the runner; answers the outcome lines, and the replay's state once it has finished
+    const send = async (method, path, body, { dry = true, su = false, replay = true } = {}) => {
+      const latest = state.latest
+      $("req-method").value = method; $("req-path").value = path; $("req-body").value = body || ""; $("req-dry").checked = dry; $("req-auth").checked = su
+      $("req-out").textContent = ""; $("req-send").click()
+      await wait(() => $("req-out").querySelector("pre") || /refused|Cancelled/.test($("req-out").textContent))
+      await new Promise((r) => setTimeout(r, 400))
+      await wait(() => !/sending/.test($("req-out").textContent))
+      const lines = [...$("req-out").querySelectorAll("div")].map((x) => x.className + ": " + x.textContent).filter((x) => !x.startsWith("muted"))
+      let st = ""
+      if (replay && state.latest !== latest) {
+        await wait(() => state.rec && state.rec.id === state.latest && state.trace)
+        for (let i = 0; i < 40 && !/Finished/.test($("state").textContent); i++) { $("btn-continue").click(); await new Promise((r) => setTimeout(r, 150)) }
+        st = $("state").textContent
+      }
+      return { lines, state: st }
+    }`
+  r = await d.run(`${SEND}
+    await wait(() => state.files && state.files.length); await new Promise((r) => setTimeout(r, 1200))
+    const before = await count()
+    const backup = await send("POST", "/api/notes/backup", "")
+    return { backup, before, after: await count() }`)
+  check("a hook file with routerUse(new Middleware): routes still replay; dry backup: rolled back, HTTP call and file changes listed",
+    /same as on the server/.test(r.backup.state) && r.backup.lines.some((x) => /^dry: .*rolled back/.test(x)) &&
+    r.backup.lines.some((x) => /^warn: Not undone by the dry run: 1 HTTP call, 2 file changes/.test(x)) && r.before === r.after && pings === 1,
+    { ...r, pings })
+  r = await d.run(`${SEND}
+    const before = await count()
+    const anon = await send("POST", "/api/notes/secure", '{"text":"secure"}')
+    const su = await send("POST", "/api/notes/secure", '{"text":"secure"}', { su: true })
+    const slow = await send("POST", "/api/notes/slow", "")
+    return { anon, su, slow, before, after: await count() }`)
+  check("dry run: 401 before the handler is \"not run\" (no red); with sign-in rolled back; async refused; count unchanged",
+    r.anon.lines.length === 1 && /^warn: Not run: the answer \(401\)/.test(r.anon.lines[0]) &&
+    r.su.lines.some((x) => /^dry: .*rolled back/.test(x)) && /same as on the server/.test(r.su.state) &&
+    r.slow.lines.some((x) => /^warn: Dry run refused, nothing was run: an async handler/.test(x)) && r.before === r.after, r)
+  r = await d.run(`${SEND}
+    const before = await count() // before the test's own note, which it deletes at the end
+    const made = await (await fetch("/api/collections/notes/records", { method: "POST", headers: { Authorization: DBG.token, "Content-Type": "application/json" }, body: '{"text":"Keep me"}' })).json()
+    const patch = await send("PATCH", "/api/notes/" + made.id, '{"text":"changed"}')
+    const text = (await (await fetch("/api/collections/notes/records/" + made.id, { headers: { Authorization: DBG.token } })).json()).text
+    const del = await send("DELETE", "/api/notes/" + made.id, "")
+    const still = await note(made.id)
+    // a real DELETE asks first; Cancel sends nothing
+    $("req-dry").checked = false; $("req-send").click(); await wait(() => $("real-run").open)
+    const asked = $("real-what").textContent
+    $("real-cancel").click(); await wait(() => /Cancelled/.test($("req-out").textContent))
+    const stillAfter = await note(made.id)
+    await fetch("/api/collections/notes/records/" + made.id, { method: "DELETE", headers: { Authorization: DBG.token } })
+    return { patch, text, del, still, asked, stillAfter, before, after: await count() }`)
+  check("dry PATCH and DELETE: rolled back (text unchanged, note still there); a real DELETE asks first",
+    r.patch.lines.some((x) => /^dry: .*rolled back/.test(x)) && /same as on the server/.test(r.patch.state) && r.text === "Keep me" &&
+    r.del.lines.some((x) => /^dry: .*rolled back/.test(x)) && /same as on the server/.test(r.del.state) && r.still &&
+    /^DELETE \/api\/notes\//.test(r.asked) && r.stillAfter && r.before === r.after, r)
+  r = await d.run(`${SEND}
+    const page = await send("GET", "/demo/summary?t=dry", "", { replay: false })
+    const file = new File([JSON.stringify({ examples: [{ name: "real create", method: "POST", path: "/api/notes", body: { text: "from a file" }, dry: false }] })], "real.json")
+    await importExamples(file)
+    $("ex-list").value = "real create"; $("ex-list").dispatchEvent(new Event("change"))
+    const dry = $("req-dry").checked
+    const before = await count()
+    $("req-out").textContent = ""; $("req-send").click(); await wait(() => $("real-run").open)
+    $("real-cancel").click(); await wait(() => /Cancelled/.test($("req-out").textContent))
+    localStorage.removeItem("dbg2.examples")
+    return { page, dry, before, after: await count() }`)
+  check("dry page GET: runs, \"not a dry run\" in amber; an imported example with dry: false asks before Send",
+    r.page.lines.length === 1 && /^warn: Not a dry run: no dry run for pages yet/.test(r.page.lines[0]) && r.dry === false && r.before === r.after, r)
+
   // 6b. pb_pages: a page endpoint (ES module syntax, load + get, a _private module, a +middleware.ts)
   await d.run(`localStorage.setItem("dbg2.breakpoints", JSON.stringify([{ file: "pb_pages/demo/summary.ts", line: 10 }])); return true`)
   await d.goto(U + "/debug/")
@@ -510,6 +597,7 @@ try {
 } catch (e) {
   check("no unexpected error", false, String(e))
 } finally {
+  pingServer.close()
   await d.close()
 }
 const failed = results.filter((x) => !x.ok).length
