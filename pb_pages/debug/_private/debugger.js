@@ -639,10 +639,32 @@ function renderSession() {
   }
 }
 
+// A response as the replay wrote it (`e.json(200,{…})`, `ctx.res.json(…)`), with its JSON pretty-printed: one key
+// per line. json: the JSON alone, for Copy (null if there's none to parse)
+function prettyResponse(text) {
+  const m = /^([^(]*\()(\d+,)?([[{][\s\S]*)\)$/.exec(text)
+  if (m) {
+    try {
+      const json = JSON.stringify(JSON.parse(m[3]), null, 2)
+      return { shown: `${m[1]}${m[2] || ""}${m[2] ? " " : ""}${json})`, json }
+    } catch {}
+  }
+  return { shown: text, json: null }
+}
+
+const size = (n) => (n < 1024 ? `${n} B` : `${(n / 1024).toFixed(1)} KB`)
+let responseOpen = false // the response box stays as the user left it, from one replay to the next
+
 function renderResult() {
   const t = state.trace
   const parts = []
-  if (t.response.length) parts.push(`<div><span class="muted">Response:</span> ${esc(t.response.join(" "))}</div>`)
+  // the response: one line (cut), click to open it pretty-printed in its own scroll box, with Copy
+  if (t.response.length) {
+    const all = t.response.map(prettyResponse)
+    const raw = t.response.join(" ")
+    parts.push(`<details class="resp"${responseOpen ? " open" : ""}><summary><span class="muted">Response:</span> <span class="resp-line">${esc(raw)}</span> <span class="muted resp-size">${size(raw.length)}</span></summary>` +
+      `<div class="resp-body"><button class="resp-copy" type="button">Copy</button><pre>${esc(all.map((r) => r.shown).join("\n"))}</pre></div></details>`)
+  }
   if (t.error) parts.push(`<div class="e">${esc(t.error)}${t.sameError ? ' <span class="muted">(the same on the server)</span>' : ""}</div>`)
   if (state.rec.error && !t.error) parts.push(`<div class="e">On the server: ${esc(state.rec.error)}</div>`)
   if (t.template) {
@@ -651,6 +673,21 @@ function renderResult() {
   if (t.misses.length) parts.push(`<div class="e">Asked for something the server never answered (has the file changed since?): ${esc(t.misses[0])}</div>`)
   else if (t.unused.length) parts.push(`<div class="muted">${t.unused.length} recorded answer(s) not asked for (has the file changed since?)</div>`)
   $("result").innerHTML = parts.join("")
+  const box = $("result").querySelector(".resp")
+  if (box) box.addEventListener("toggle", () => (responseOpen = box.open))
+  const copy = $("result").querySelector(".resp-copy")
+  if (copy) {
+    copy.addEventListener("click", async () => {
+      const all = t.response.map(prettyResponse)
+      const text = all.length === 1 && all[0].json ? all[0].json : all.map((r) => r.shown).join("\n")
+      try {
+        await navigator.clipboard.writeText(text)
+        toast(all.length === 1 && all[0].json ? "Copied the response's JSON." : "Copied the response.")
+      } catch {
+        toast("Couldn't copy (the browser didn't allow it).")
+      }
+    })
+  }
 }
 
 function renderStack() {

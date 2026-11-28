@@ -303,7 +303,23 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 .status .step { color: var(--muted); font-weight: 400; font-size: .85rem; }
 .state.done { color: var(--ok); }
 .state.bad { color: var(--bp); }
-.result { font: 12.5px/1.5 var(--mono); margin-top: 6px; overflow-wrap: anywhere; }
+.result { font: 12.5px/1.5 var(--mono); margin-top: 6px; overflow-wrap: anywhere; min-width: 0; }
+/* a long line (e.g. "not in the recording: …" with a whole response in it) scrolls instead of filling the panel */
+.result > div { max-height: 7.5em; overflow: auto; }
+/* the response: one line, cut; opened, pretty-printed in its own scroll box */
+.result .resp summary { display: flex; gap: 6px; align-items: baseline; cursor: pointer; min-width: 0; list-style: none; }
+.result .resp summary::-webkit-details-marker { display: none; }
+.result .resp summary::before { content: "▸"; color: var(--muted); }
+.result .resp[open] summary::before { content: "▾"; }
+.result .resp-line { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.result .resp[open] .resp-line { visibility: hidden; }
+.result .resp-size { white-space: nowrap; }
+.result .resp-body { position: relative; margin: 4px 0 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
+.result .resp-body pre { margin: 0; padding: 6px 8px; max-height: 40vh; overflow: auto; white-space: pre; font: inherit; }
+.result .resp-copy {
+  position: absolute; top: 4px; right: 14px; font: 12px/1.4 system-ui, -apple-system, sans-serif; padding: 1px 8px; cursor: pointer;
+  border: 1px solid var(--border); border-radius: 5px; background: var(--surface); color: var(--text);
+}
 .result .e { color: var(--bp); }
 .ib.back { color: var(--muted); }
 .ln.ran .gut { color: var(--text); }
