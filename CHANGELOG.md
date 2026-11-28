@@ -2,6 +2,22 @@
 
 Notable changes to the PocketOne Hooks Debugger. There are no version numbers yet, so entries are grouped by date.
 
+## 2026-11-28
+
+### Added
+
+- **WASM modules in the file tree.** `pb_hooks/<name>.pb.wasm` files are listed (not replayed: they are binary). Clicking one shows what the module says about itself, from `$wasm.modules()`: whether it can run (or why not), its size, description, language, functions and examples. Calls to a module (`$wasm.run.async`) were already recorded and replayed.
+- **Steps inside arrow callbacks.** An arrow with an expression body (`(r) => r.id`) is now a step each time it runs, and a line can have one step per function. So a breakpoint on `const items = records.map((r) => …)` stops at the statement, then once in the callback for each element; Step Over skips the callbacks. New demo route `GET /api/notes/stats` and a check in `tests/browsers.mjs` (Chrome and Firefox 23/23, Safari 22/22 + 1 known).
+
+### Fixed
+
+- **Security: tokens are masked in the whole recording.** A token the handler read from a cookie was hidden only on screen in the Recorded tab: the recording kept it, also in later calls that got it (e.g. `findAuthRecordByToken("<the JWT>", "auth")`). Now what a handler reads from a cookie or an `Authorization`, `Cookie` or `X-Dbg` header, and every JWT anywhere in a recording, become `‹token 1 masked›`, `‹token 2 masked›`, … everywhere: answers, keys, snapshots, the response, errors. The same text is used in every place, so the replay still matches; for `Bearer …` only the token part is masked. Checked on PocketOne alpha.14 (a real app's Messages API: 4 recordings, no token left, all "same as on the server").
+- **Array methods on lists from Go** (`records.map(fn)`, `filter`, `reduce`, `forEach`, `find`, …) were recorded as one call, `….map(undefined)`, with the callback run inside the real method, so nothing in it was recorded and a page's replay differed from the server. Now they run on a JS copy read by length and index, in the recorder and in the replay, so every element is recorded and the callback runs in your code. Older recordings keep the old way.
+- **`new Date()` and `Date()` without arguments** are recorded: they take their time from `Date.now()`, which is recorded. The recorder's own timestamps use the real `Date`, so a nested recording doesn't add an answer to the outer one.
+- **More of PocketOne's globals** are recorded and faked in the replay: `toBytes` (a replay said "toBytes is not defined"), `unmarshal`, `nullString()` and the other `null*()`, `DateTime`, `Timezone`, `Cookie`, `MailerMessage` and the field classes. Not the error classes (`BadRequestError`, …) or `Middleware`, whose objects go back to Go; the replay doesn't know these yet.
+- **The right panel fits the window.** A big response filled the panel and pushed the tabs off the screen, and the Recorded tab made the page grow. Now the panel is a column of the window's height: the response (one line, or opened by default, pretty-printed with a Copy button, max 30% of the height), the tab's content (the rest) and "Send a request" (it folds) each scroll by themselves; the fold states are remembered. In the Recorded tab, long keys and answers show 3 lines (all on click), and a list from Go shows as `‹[]*core.Record›`.
+- **A narrow panel no longer scrolls sideways.** At the default 380 px the tab row was wider than the panel, and clicking "Recorded" cut the left side off everything in the panel. Now the tab names fit (normal case under 470 px, counts as small badges), the header's buttons wrap, and the panel never scrolls sideways.
+
 ## 2026-11-27
 
 ### Added
