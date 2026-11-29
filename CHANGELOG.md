@@ -2,6 +2,12 @@
 
 Notable changes to the PocketOne Hooks Debugger. There are no version numbers yet, so entries are grouped by date.
 
+## 2026-11-29
+
+### Fixed
+
+- **The call stack can be resized.** The handle under the status (between the call stack and the Variables / Breakpoints / Evaluate / Recorded tabs) only worked while a response box was open; while paused, dragging it did nothing, and the call stack was cut at a fixed height (25% of the window). Now the handle sizes the whole top part (state, call stack, response) in every state: paused, finished, or nothing loaded. The call stack and the response share that height and scroll by themselves. The tabs keep at least 120 px, the top part at least 60 px; in a smaller window the top part gives up room so nothing is cut off. The size is kept in this browser (the old saved response-box size is dropped), and a double-click resets it. New check in `tests/browsers.mjs` (Chrome and Firefox 30/30, Safari 29/29 + 1 known).
+
 ## 2026-11-28
 
 ### Added

@@ -250,6 +250,12 @@ body.resizing-v { cursor: row-resize; user-select: none; }
 .runner-box > summary h2 { padding-left: 6px; }
 .runner-box .runner { padding-bottom: 12px; }
 .stack { max-height: 25vh; overflow: auto; }
+/* The top part after its handle was dragged: its own height; the call stack and the response share it and scroll */
+.status.sized { height: var(--top-h); display: flex; flex-direction: column; overflow: hidden; }
+.status.sized > * { flex: none; }
+.status.sized > .stack { flex: 1 1 auto; max-height: none; min-height: 1.5em; }
+.status.sized > .result { flex: 0 1 auto; min-height: 0; overflow: auto; }
+.status.sized .resp-body pre { max-height: none; }
 .ptab-pane { overflow: auto; padding: 0 0 10px; }
 .ptab-pane > .muted, .ptab-pane > .bplist, .ptab-pane > .console { margin-top: 8px; }
 

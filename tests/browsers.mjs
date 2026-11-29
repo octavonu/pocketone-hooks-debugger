@@ -280,6 +280,21 @@ try {
     ${SNAP}; document.activeElement && document.activeElement.blur(); return snap`)
   check("replay stops at the breakpoint main.pb.js:6", r.file === "main.pb.js" && r.line === 6 && /breakpoint/.test(r.state), r)
 
+  // 3a. paused: the handle under the status sizes the whole top part (state, call stack, response); dblclick resets
+  r = await d.run(`
+    const h = document.getElementById("split-resp"), st = document.querySelector(".panel .status"), rb = document.getElementById("runner-box")
+    const wasOpen = rb.open; rb.open = false; await new Promise((r) => setTimeout(r, 50)) // room for the drag in a small window
+    const pe = (type, y) => h.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, clientY: y, isPrimary: true }))
+    const y = h.getBoundingClientRect().top + 3, before = st.getBoundingClientRect().height
+    const room = Math.round(document.getElementById("pane-vars").getBoundingClientRect().height - 120) // the tabs keep 120 px
+    pe("pointerdown", y); pe("pointermove", y + 80); pe("pointerup", y + 80)
+    const after = st.getBoundingClientRect().height, saved = JSON.parse(localStorage.getItem("dbg2.panelSizes") || "{}").top
+    h.dispatchEvent(new MouseEvent("dblclick", { bubbles: true }))
+    const reset = st.getBoundingClientRect().height
+    rb.open = wasOpen
+    return { before: Math.round(before), after: Math.round(after), saved, reset: Math.round(reset), want: Math.round(before + Math.min(80, room)), left: JSON.parse(localStorage.getItem("dbg2.panelSizes") || "{}").top }`)
+  check("paused: drag resizes the call stack part, dblclick resets", r.want > r.before + 10 && Math.abs(r.after - r.want) <= 1 && r.saved === r.after && r.reset === r.before && r.left === undefined, r)
+
   const key = async (k) => {
     await d.keys([k])
     return d.run(`${SNAP}; return snap`)

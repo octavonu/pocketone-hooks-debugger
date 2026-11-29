@@ -1421,18 +1421,23 @@ $("log").addEventListener("click", (ev) => {
   const k = ev.target.closest(".long")
   if (k && !String(window.getSelection())) k.classList.toggle("full")
 })
-// Drag handles inside the right panel: the response box's height, and the height of "Send a request". Remembered in
+// Drag handles inside the right panel: the height of the top part (state, call stack, response), and the height of "Send a request". Remembered in
 // this browser; a double-click resets one. The tab content gets what's left (at least MIN_TABS px).
 {
   const SIZES_KEY = "dbg2.panelSizes"
   const MIN_TABS = 120
+  const MIN_TOP = 60
   const panel = document.querySelector(".panel")
   let sizes = {}
   try {
     sizes = JSON.parse(localStorage.getItem(SIZES_KEY) || "{}") || {}
   } catch {}
-  const apply = () => {
-    panel.style.setProperty("--resp-h", sizes.resp ? sizes.resp + "px" : "")
+  // before 2026-11-29 the handle sized only the response box (sizes.resp); now it sizes the whole top part
+  if ("resp" in sizes) delete sizes.resp
+  const status = document.querySelector(".panel .status")
+  const apply = (top = sizes.top) => {
+    status.classList.toggle("sized", !!top)
+    status.style.setProperty("--top-h", top ? top + "px" : "")
     panel.style.setProperty("--runner-h", sizes.runner ? sizes.runner + "px" : "")
     panel.style.setProperty("--runner-max", sizes.runner ? "none" : "")
   }
@@ -1448,7 +1453,9 @@ $("log").addEventListener("click", (ev) => {
       const from = start()
       if (from == null) return
       ev.preventDefault()
-      handle.setPointerCapture(ev.pointerId)
+      try {
+        handle.setPointerCapture(ev.pointerId)
+      } catch {} // a synthetic event (tests) has no real pointer
       handle.classList.add("dragging")
       document.body.classList.add("resizing-v")
       const y0 = ev.clientY
@@ -1468,18 +1475,27 @@ $("log").addEventListener("click", (ev) => {
       handle.addEventListener("pointercancel", up, { once: true })
     })
   }
-  // down = a bigger response box (only while it's open)
-  drag($("split-resp"), () => {
-    const pre = document.querySelector("#result .resp[open] pre")
-    return pre ? pre.getBoundingClientRect().height : null
-  }, (from, dy, room) => (sizes.resp = Math.max(60, Math.round(from + Math.min(dy, room)))))
+  // down = a taller top part (state, call stack, response); works paused, with a response, or with nothing loaded
+  drag($("split-resp"), () => status.getBoundingClientRect().height, (from, dy, room) => {
+    sizes.top = Math.max(MIN_TOP, Math.round(from + Math.min(dy, room)))
+  })
   // up = a taller "Send a request" (only while it's open)
   drag($("split-runner"), () => ($("runner-box").open ? $("runner-box").getBoundingClientRect().height : null), (from, dy, room) => {
     sizes.runner = Math.max(80, Math.round(from - Math.max(dy, -room)))
   })
-  $("split-resp").addEventListener("dblclick", () => (delete sizes.resp, apply(), save()))
+  $("split-resp").addEventListener("dblclick", () => (delete sizes.top, apply(), save()))
+  // a smaller window: the top part gives up room (not saved) so nothing below it is cut off at the panel's bottom
+  const fit = () => {
+    if (!sizes.top) return
+    apply()
+    const last = [...panel.children].filter((x) => !x.hidden).pop()
+    const over = last.getBoundingClientRect().bottom - panel.getBoundingClientRect().bottom
+    if (over > 0.5) apply(Math.max(MIN_TOP, sizes.top - Math.ceil(over)))
+  }
+  window.addEventListener("resize", fit)
   $("split-runner").addEventListener("dblclick", () => (delete sizes.runner, apply(), save()))
   apply()
+  fit()
 }
 // "Send a request" folds; this browser remembers it
 {
