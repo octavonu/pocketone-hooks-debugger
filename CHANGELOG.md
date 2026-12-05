@@ -4,6 +4,10 @@ Notable changes to the PocketOne Hooks Debugger. There are no version numbers ye
 
 ## 2026-12-05
 
+### Added
+
+- **A filter for the file tree, and links that open a file.** Above the Files tree, a filter shows only the paths that contain the text (case ignored), with their folders open; × or Esc clears it. Another page can link to the debugger with `/debug/?filter=<text>&open=<file>&line=<n>` (`open`: a path under `pb_hooks` as the tree shows it, or `pb_pages/…`); the link survives the sign-in (`/debug/login?next=`, only back to the debugger page). Folders now start closed, except `pb_hooks`, `pb_pages` and the folders of the open file. Two new checks in `tests/browsers.mjs` (Chrome and Firefox 32/32, Safari 31/31 + 1 known).
+
 ### Fixed
 
 - **Hooks registered from a folder listing replay.** A hook file that walks a folder at load time (`$os.readDir(`${__hooks}/flows`)`, then `require()`s each file and registers its hooks) failed in the replay with "entries is not iterable", so its hooks were missing ("No onRecordAfterUpdateSuccess(…) in the hook files any more"). While the hook files load, `$os.readDir` now lists the replay's copy of `pb_hooks` (code files only), with `name()`, `isDir()` and `info()` as on the server. The replay's `__hooks` is now the server's real folder, so paths built from it in a handler match the recording.

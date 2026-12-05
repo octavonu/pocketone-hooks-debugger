@@ -118,6 +118,9 @@ body.resizing iframe, body.resizing .code { pointer-events: none; }
 .pause-for button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 
 /* Files (tree) */
+.tree-filter { position: relative; padding: 0 8px 6px 12px; }
+.tree-filter input { width: 100%; padding: 4px 26px 4px 8px; font: .82rem var(--mono); }
+.tree-filter .ib { position: absolute; right: 10px; top: 1px; width: 24px; height: 24px; font-size: 1rem; }
 .pane-bar { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 4px 0; }
 .pane .pane-bar h2 { padding: 0 14px; }
 .tree { padding: 0 6px 12px; font: .85rem var(--mono); }

@@ -30,7 +30,7 @@
 </head>
 <body>
   <div class="login">
-    <form method="post" action="/debug/login">
+    <form method="post" action="/debug/login<%= data.next ? '?next=' + encodeURIComponent(data.next) : '' %>">
       <h1>🐞 Hooks Debugger</h1>
       <p>Sign in with the instance superuser account.</p>
       <input type="email" name="email" placeholder="Email superuser" autocomplete="username" required value="<%= data.email || '' %>" />

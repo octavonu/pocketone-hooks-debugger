@@ -16,7 +16,10 @@ module.exports = (ctx, next) => {
   }
   if (!user || !user.isSuperuser()) {
     if (path.startsWith("/debug/api/")) return ctx.res.json(401, { message: "Sign in as a superuser." })
-    return ctx.res.redirect("/debug/login")
+    // a link with filter/open/line (from another page) comes back here after the sign-in
+    const keep = ["filter", "open", "line"].filter((k) => ctx.req.query(k)).map((k) => k + "=" + encodeURIComponent(String(ctx.req.query(k))))
+    const back = /^\/debug\/?$/.test(path) && keep.length ? "?next=" + encodeURIComponent("/debug/?" + keep.join("&")) : ""
+    return ctx.res.redirect("/debug/login" + back)
   }
   if (!globalThis.__dbg) {
     const msg = "The recorder isn't loaded: copy pb_hooks/00_dbg.pb.js next to your other hook files."

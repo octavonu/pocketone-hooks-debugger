@@ -15,7 +15,9 @@ const state = {
   analysis: null, // { probes, classes }
   analyses: new Map(),
   tabs: [],
-  collapsed: new Set(["pb_pages/debug"]), // folder paths shown closed (the debugger's own page starts closed)
+  open: new Set(["pb_hooks", "pb_pages"]), // folders shown open: only the two top ones at first; an opened file's too
+  filter: "", // the Files filter: only paths with this text (case ignored), with their folders open
+  filterClosed: new Set(), // folders closed by hand while a filter is set
   expanded: new Set(),
   breakpoints: [], // { file, line }, kept in this browser
   recs: [], // the list (summaries)
@@ -215,7 +217,7 @@ const allReadonly = (node) => node.files.every((f) => f.readonly) && [...node.di
 function renderTreeNode(ul, node, prefix) {
   ;[...node.dirs.keys()].sort((a, b) => a.localeCompare(b)).forEach((dir) => {
     const path = prefix + dir
-    const open = !state.collapsed.has(path)
+    const open = state.filter ? !state.filterClosed.has(path) : state.open.has(path)
     const li = document.createElement("li")
     const btn = document.createElement("button")
     btn.className = "folder"
@@ -228,8 +230,9 @@ function renderTreeNode(ul, node, prefix) {
     }
     btn.innerHTML = `<span class="tw">${open ? "▾" : "▸"}</span>${DIR_ICON}<span class="fname">${esc(dir)}</span>${locked ? LOCK_ICON : ""}`
     btn.addEventListener("click", () => {
-      if (open) state.collapsed.add(path)
-      else state.collapsed.delete(path)
+      const set = state.filter ? state.filterClosed : state.open
+      if (open === !state.filter) set.delete(path)
+      else set.add(path)
       renderFiles()
     })
     const sub = document.createElement("ul")
@@ -259,11 +262,41 @@ function renderTreeNode(ul, node, prefix) {
   })
 }
 
+// a file's path as the tree shows it: pb_hooks/… or pb_pages/…
+const treePath = (name) => (name.startsWith("pb_pages/") ? name : "pb_hooks/" + name)
+
 function renderFiles() {
+  const q = state.filter.toLowerCase()
+  const shown = q ? state.files.filter((f) => treePath(f.name).toLowerCase().includes(q)) : state.files
   $("files").innerHTML = ""
-  renderTreeNode($("files"), buildTree(state.files), "")
-  if (!state.files.length) $("files").innerHTML = '<li class="muted pad">No files.</li>'
+  renderTreeNode($("files"), buildTree(shown), "")
+  if (!shown.length) $("files").innerHTML = `<li class="muted pad">${state.files.length ? "No file matches." : "No files."}</li>`
   renderTabs()
+}
+
+function setFilter(text) {
+  state.filter = String(text || "").trim()
+  state.filterClosed.clear()
+  if ($("file-filter").value.trim() !== state.filter) $("file-filter").value = state.filter
+  $("filter-clear").hidden = !state.filter
+  renderFiles()
+}
+
+// the folders that lead to a file are opened (for when there's no filter)
+function revealFile(name) {
+  const parts = treePath(name).split("/").slice(0, -1)
+  parts.forEach((_, i) => state.open.add(parts.slice(0, i + 1).join("/")))
+}
+
+// A link from another page: /debug/?filter=<text>&open=<file>&line=<n>. open: a path under pb_hooks as the tree shows
+// it (flows/aza/order-obi.flow.js; a leading pb_hooks/ is fine), or pb_pages/…. A file that isn't there: ignored.
+function fromUrl() {
+  const q = new URLSearchParams(location.search)
+  if (q.has("filter")) setFilter(q.get("filter"))
+  let name = (q.get("open") || "").replace(/^\/+/, "").replace(/^pb_hooks\//, "")
+  if (!name || !state.files.some((f) => f.name === name)) return false
+  openFile(name, Number(q.get("line")) || undefined)
+  return true
 }
 
 function topFrame() {
@@ -312,6 +345,7 @@ function openFile(name, line) {
   state.file = file
   state.analysis = analysisOf(file)
   if (!state.tabs.includes(name)) state.tabs.push(name)
+  revealFile(name)
   renderFiles()
   renderCode()
   if (line) scrollToLine(line)
@@ -1401,7 +1435,7 @@ async function start() {
   startHeartbeat()
   armIdle()
   const first = state.files.find((f) => !f.readonly && f.replay) || state.files[0]
-  if (!state.file && first) openFile(first.name)
+  if (!fromUrl() && !state.file && first) openFile(first.name)
 }
 
 $("code").addEventListener("click", (e) => {
@@ -1530,6 +1564,17 @@ $("btn-eval").addEventListener("click", () => {
 $("btn-clear").addEventListener("click", async () => {
   await api("/debug/api/recordings", { method: "DELETE" }).catch(() => {})
   await loadRecs()
+})
+$("file-filter").addEventListener("input", (e) => setFilter(e.target.value))
+$("file-filter").addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && state.filter) {
+    e.stopPropagation()
+    setFilter("")
+  }
+})
+$("filter-clear").addEventListener("click", () => {
+  setFilter("")
+  $("file-filter").focus()
 })
 $("btn-refresh").addEventListener("click", async () => {
   try {

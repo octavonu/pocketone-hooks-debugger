@@ -148,6 +148,11 @@ recorder knows a request is yours with **Only me**).
   (`00_dbg.pb.js`, `pb_pages/+middleware.ts`, `pb_pages/debug/`) are shown with a lock: you can read them, but they
   have no breakpoints. WASM modules (`pb_hooks/<name>.pb.wasm`) are listed too: clicking one shows what the module
   says about itself (`$wasm.modules()`: whether it can run, its description, functions and examples), not its bytes.
+- **Filter** above the file tree: only the paths that contain the text (case ignored), with their folders open; ×
+  or Esc clears it. Folders start closed, except `pb_hooks`, `pb_pages` and the folders of an open file.
+- **Links from other pages**: `/debug/?filter=order-obi&open=flows/aza/order-obi.flow.js&line=29` fills the filter
+  and opens the file (a path under `pb_hooks` as the tree shows it, or `pb_pages/…`) at the line. A file that isn't
+  there is ignored. If you aren't signed in, the link still works after the sign-in.
 - **Pages (`pb_pages`)**: the `.ts` code of pages and endpoints, the `+middleware` files and the modules in
   `_private/` folders. Breakpoints, stepping (also into a `_private/` module), Variables and Evaluate work as for
   hooks. `import` / `export` are fine (plain JavaScript, no type annotations yet). For a page with a template, the

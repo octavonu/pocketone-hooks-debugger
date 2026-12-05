@@ -28,6 +28,10 @@
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M13 8a5 5 0 1 1-1.5-3.6"/><path d="M13 2.5v3h-3"/></svg>
             </button>
           </div>
+          <div class="tree-filter">
+            <input id="file-filter" type="text" placeholder="Filter files" aria-label="Filter files" autocomplete="off" spellcheck="false" />
+            <button class="ib plain" id="filter-clear" title="Clear the filter (Esc)" aria-label="Clear the filter" hidden>×</button>
+          </div>
           <div class="tree">
             <ul class="files" id="files"></ul>
           </div>

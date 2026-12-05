@@ -609,6 +609,32 @@ try {
     check("suggest examples: asked, checked, saved", /POST \/api\/notes/.test(r.route) && r.html === 0 && r.saved.length > 0 &&
       r.saved.every((x) => x.path.startsWith("/") && !x.path.startsWith("//") && x.dry), r)
   }
+
+  // 10. the Files tree: folders closed at first; a link with ?filter=&open=&line= fills the filter and opens the file;
+  // typing filters, × clears (the opened file's folders stay open)
+  const TREE = `
+    const until = async (f, ms = 15000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error("timeout: " + f); await new Promise((r) => setTimeout(r, 50)) } }
+    await until(() => state.files && state.files.length && state.file)
+    const visible = () => [...document.querySelectorAll("#files button")].filter((b) => b.offsetParent).map((b) => b.title.replace(/ \\(.*/, ""))
+  `
+  await d.goto(U + "/debug/")
+  r = await d.run(`${TREE}
+    return { shown: visible(), open: [...state.open] }`)
+  check("files: only pb_hooks and pb_pages open at first (and the first file's folders)",
+    r.shown.includes("pb_hooks") && r.shown.includes("pb_pages/demo") && !r.shown.includes("pb_pages/demo/summary.ts") && !r.shown.includes("pb_pages/debug/index.ejs"), r)
+  await d.goto(U + "/debug/?filter=GREET&open=pb_hooks/lib/greet.js&line=3")
+  r = await d.run(`${TREE}
+    const a = { filter: document.getElementById("file-filter").value, file: state.file.name, tabs: state.tabs, shown: visible(), x: !document.getElementById("filter-clear").hidden,
+      line: document.querySelector('#code [data-line="3"]') !== null }
+    const f = document.getElementById("file-filter"); f.value = "summary"; f.dispatchEvent(new Event("input"))
+    const b = visible()
+    document.getElementById("filter-clear").click()
+    return { a, b, c: visible() }`)
+  check("files: ?filter=&open=&line= opens the file, filter shows its folders; typing filters; × clears",
+    r.a.filter === "GREET" && r.a.file === "lib/greet.js" && r.a.x && r.a.line &&
+      JSON.stringify(r.a.shown) === JSON.stringify(["pb_hooks", "pb_hooks/lib", "lib/greet.js"]) &&
+      r.b.includes("pb_pages/demo/summary.ts") && r.b.includes("summary.pb.js") === false && !r.b.includes("lib/greet.js") &&
+      r.c.includes("lib/greet.js") && !r.c.includes("pb_pages/demo/summary.ts"), r)
 } catch (e) {
   check("no unexpected error", false, String(e))
 } finally {
