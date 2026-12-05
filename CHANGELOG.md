@@ -7,6 +7,7 @@ Notable changes to the PocketOne Hooks Debugger. There are no version numbers ye
 ### Added
 
 - **A filter for the file tree, and links that open a file.** Above the Files tree, a filter shows only the paths that contain the text (case ignored), with their folders open; × or Esc clears it. Another page can link to the debugger with `/debug/?filter=<text>&open=<file>&line=<n>` (`open`: a path under `pb_hooks` as the tree shows it, or `pb_pages/…`); the link survives the sign-in (`/debug/login?next=`, only back to the debugger page). Folders now start closed, except `pb_hooks`, `pb_pages` and the folders of the open file. Two new checks in `tests/browsers.mjs` (Chrome and Firefox 32/32, Safari 31/31 + 1 known).
+- **The empty Recordings list says when recording starts**: "Recording starts when this page opens: earlier runs aren't recorded."
 
 ### Fixed
 

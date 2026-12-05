@@ -523,7 +523,7 @@ async function loadRecs() {
 function renderRecs() {
   const ul = $("recs")
   if (!state.recs.length) {
-    ul.innerHTML = `<li class="muted pad" style="font-size: .85rem">None yet. Send a request below (or with the dbg cookie / X-Dbg header), or switch to Everyone.</li>`
+    ul.innerHTML = `<li class="muted pad" style="font-size: .85rem">None yet. Recording starts when this page opens: earlier runs aren't recorded. Send a request below (or with the dbg cookie / X-Dbg header), or switch to Everyone.</li>`
     return
   }
   ul.innerHTML = state.recs
