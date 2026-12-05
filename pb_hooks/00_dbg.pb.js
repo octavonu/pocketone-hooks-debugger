@@ -741,6 +741,9 @@ globalThis.__dbg = {
   version: 2,
   self: DBG_SELF,
   globals: __dbgGlobals,
+  // the server's pb_hooks folder: the replay's __hooks is the same, so paths built from it (`${__hooks}/flows`) are the
+  // same keys as in the recording
+  hooksDir: __hooks,
 
   // A debugger tab's heartbeat. Returns the newest recording id, so the tab knows when to reload the list.
   presence(tab, token, all, bye) {

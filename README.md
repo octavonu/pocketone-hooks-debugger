@@ -328,7 +328,9 @@ updates.
   `routerUse(new Middleware(…))` loads. A hook file whose top-level code fails in the browser (e.g. it reads
   `process.env`) is skipped with a note, and the other files' handlers still replay.
   The replay skips a route's middlewares: what top-level code gets from Go while the hook files load (e.g.
-  `$apis.requireSuperuserAuth()` passed to `routerAdd`) is a stand-in that does nothing.
+  `$apis.requireSuperuserAuth()` passed to `routerAdd`) is a stand-in that does nothing. One exception:
+  `$os.readDir` lists the replay's copy of `pb_hooks` (code files only), so hooks registered from a folder listing
+  load. `$os.readFile` there is still a stand-in.
 - **Go values inside your own objects** (e.g. `e.json(200, { out })`, where `out` came from Go) are shown by their
   path in the Recorded tab and the response, like `"out": "@$wasm.run.async(…).await"`, not by their content.
 - **Async handlers:** other requests can run during an `await` and see the recorder's wrapped globals, so they may

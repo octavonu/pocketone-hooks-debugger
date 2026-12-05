@@ -524,7 +524,7 @@ async function replay() {
   state.busy = true
   state.view = null
   try {
-    state.trace = await DbgReplay.run(replayFiles(), state.rec, { globals: state.globals, trace: true })
+    state.trace = await DbgReplay.run(replayFiles(), state.rec, { globals: state.globals, hooksDir: state.hooksDir, trace: true })
   } catch (err) {
     state.trace = { steps: [], error: String(err), same: false, misses: [], unused: [], used: [], response: [] }
   }
@@ -541,7 +541,7 @@ async function goTo(i, frame = 0) {
   if (i < 1 || i > steps.length) return finish()
   state.cur = i
   state.frameSel = frame
-  state.view = (await DbgReplay.run(replayFiles(), state.rec, { globals: state.globals, stopAt: i, frame })).inspect
+  state.view = (await DbgReplay.run(replayFiles(), state.rec, { globals: state.globals, hooksDir: state.hooksDir, stopAt: i, frame })).inspect
   const f = state.view.stack[state.frameSel] || state.view.stack[0]
   if (!state.file || state.file.name !== f.file) openFile(f.file)
   else renderCode()
@@ -758,7 +758,7 @@ async function evaluate(expr) {
   if (!state.view || !expr.trim()) return
   consoleLine(`<div class="q">${esc(expr)}</div>`)
   const slot = consoleLine('<span class="muted">…</span>')
-  const res = await DbgReplay.run(replayFiles(), state.rec, { globals: state.globals, stopAt: state.cur, frame: state.frameSel, exprs: [expr] })
+  const res = await DbgReplay.run(replayFiles(), state.rec, { globals: state.globals, hooksDir: state.hooksDir, stopAt: state.cur, frame: state.frameSel, exprs: [expr] })
   const v = res.inspect.evals[0]
   slot.innerHTML = ""
   if (v.type === "error") slot.innerHTML = `<span class="e">${esc(v.value)}</span>`
@@ -1374,6 +1374,7 @@ async function loadFiles() {
   const r = await api("/debug/api/files")
   state.files = r.files
   state.globals = r.globals
+  state.hooksDir = r.hooksDir
   state.routes = r.routes || []
   state.analyses.clear()
   state.tabs = state.tabs.filter((n) => state.files.some((f) => f.name === n))

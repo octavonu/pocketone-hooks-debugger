@@ -97,6 +97,6 @@ module.exports = {
 
     files.sort((a, b) => a.name.localeCompare(b.name))
     // routes: the routerAdd routes (method, pattern), the only ones with a dry run
-    return ctx.res.json({ files, globals: __dbg.globals, routes: __dbg.routes().map((r) => ({ method: r.method, pattern: r.pattern })) })
+    return ctx.res.json({ files, globals: __dbg.globals, hooksDir: __dbg.hooksDir, routes: __dbg.routes().map((r) => ({ method: r.method, pattern: r.pattern })) })
   },
 }

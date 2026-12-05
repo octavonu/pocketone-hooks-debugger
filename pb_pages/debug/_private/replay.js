@@ -440,6 +440,7 @@
   // run(files, rec, opts) replays rec once.
   //   files:  { "main.pb.js": source, "lib/greet.js": source, ... } (paths under pb_hooks)
   //   opts.globals:  the names the recorder faked
+  //   opts.hooksDir: the server's pb_hooks folder (its __hooks), so paths made from __hooks match the recording
   //   opts.trace:    collect every step: { file, line, depth, stack: [{ file, line, ctx }] }
   //   opts.stopAt:   at this step (1-based), look: opts.frame (0 = top), opts.exprs (to evaluate there)
   // Returns { steps, inspect, error, misses, unused, used, response, template, same }. template: for a page whose
@@ -497,6 +498,44 @@
     const fakes = {}
     const globals = opts.globals || []
     const fakeGlobal = (k) => (fakes[k] ??= r.fake(k, "global"))
+    const HOOKS = String(opts.hooksDir || "/pb_hooks").replace(/\/+$/, "")
+    const inHooks = (p) => {
+      p = String(p).replace(/\/+$/, "")
+      for (const base of [HOOKS, "/pb_hooks"]) if (p === base || p.startsWith(base + "/")) return normalize(p.slice(base.length))
+      return null
+    }
+
+    // $os while the hook files load: their top-level code ran when the server loaded them, so it isn't in the
+    // recording. A file that registers its hooks from a folder listing ($os.readDir(`${__hooks}/flows`)) gets the
+    // listing of the replay's copy of pb_hooks (its code files only: not the recorder, other files or empty folders),
+    // with name() and isDir() as Go's fs.DirEntry. Everything else ($os.readFile, …) stays a stand-in. In a handler,
+    // $os answers from the recording, as every global.
+    const hookFiles = () => Object.keys(files).filter((n) => !n.startsWith("pb_pages/"))
+    const dirEntry = (name, dir) => ({
+      name: () => name, isDir: () => dir, type: () => (dir ? 2147483648 : 0), toString: () => name,
+      info: () => ({ name: () => name, isDir: () => dir, size: () => 0, mode: () => 0, modTime: () => null }),
+    })
+    const loadingOs = {
+      readDir(path) {
+        const rel = inHooks(path)
+        const seen = new Map()
+        if (rel !== null) {
+          const prefix = rel ? rel + "/" : ""
+          for (const n of hookFiles()) {
+            if (!n.startsWith(prefix)) continue
+            const rest = n.slice(prefix.length)
+            const name = rest.split("/")[0]
+            if (!seen.has(name)) seen.set(name, rest.includes("/"))
+          }
+        }
+        if (!seen.size && rel !== "") throw new Error(`open ${path}: no such file or directory`)
+        return [...seen.keys()].sort().map((name) => dirEntry(name, seen.get(name)))
+      },
+    }
+    const osGlobal = () =>
+      new Proxy(fakeGlobal("$os"), {
+        get: (t, k) => (loading && typeof k === "string" && k in loadingOs ? loadingOs[k] : t[k]),
+      })
 
     // the tracer
     const frames = [] // { file, ctx, line, scope, names }
@@ -506,7 +545,7 @@
     let loading = true // probes while loading the files (top-level code has none, but modules may run code)
 
     const scope = {
-      __hooks: "/pb_hooks",
+      __hooks: HOOKS,
       __dbg_enter(file, ctx) {
         frames.push({ file, ctx, line: null, scope: null, names: [] })
       },
@@ -583,6 +622,7 @@
         if (k === Symbol.unscopables) return undefined
         if (k in t) return t[k]
         if (isHook(k)) return (h, ...tags) => add(`${k}(${tags.map((x) => JSON.stringify(x)).join(",")})`, h)
+        if (k === "$os") return (fakes["$os:loading"] ??= osGlobal())
         if (isGlobal(k)) return fakeGlobal(k)
         return undefined
       },
@@ -611,7 +651,7 @@
         }
         return path
       }
-      let p = path.replace(/^\/pb_hooks\//, "")
+      let p = inHooks(path) ?? path
       if (p.startsWith("./") || p.startsWith("../")) p = (fromDir ? fromDir + "/" : "") + p
       p = normalize(p)
       if (!(p in files) && p + ".js" in files) p += ".js"

@@ -2,6 +2,12 @@
 
 Notable changes to the PocketOne Hooks Debugger. There are no version numbers yet, so entries are grouped by date.
 
+## 2026-12-05
+
+### Fixed
+
+- **Hooks registered from a folder listing replay.** A hook file that walks a folder at load time (`$os.readDir(`${__hooks}/flows`)`, then `require()`s each file and registers its hooks) failed in the replay with "entries is not iterable", so its hooks were missing ("No onRecordAfterUpdateSuccess(…) in the hook files any more"). While the hook files load, `$os.readDir` now lists the replay's copy of `pb_hooks` (code files only), with `name()`, `isDir()` and `info()` as on the server. The replay's `__hooks` is now the server's real folder, so paths built from it in a handler match the recording.
+
 ## 2026-11-29
 
 ### Fixed
