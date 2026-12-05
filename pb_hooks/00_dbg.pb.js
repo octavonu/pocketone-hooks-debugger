@@ -392,7 +392,15 @@ function __dbgRecorder() {
       return value
     }
     if (value !== null && (typeof value === "object" || typeof value === "function")) {
-      log.push({ k: key, go: typeOf(value), view: typeof value === "function" ? undefined : __dbgView(value) })
+      const entry = { k: key, go: typeOf(value), view: typeof value === "function" ? undefined : __dbgView(value) }
+      // a plain JS object (e.g. what record.toJSON() gives): its keys, so JSON.stringify and Object.keys of it give
+      // the same in the replay (the view may be cut)
+      if (typeof value === "object" && !Array.isArray(value) && !__dbgIsGo(value)) {
+        try {
+          entry.keys = Object.keys(value)
+        } catch (_) {}
+      }
+      log.push(entry)
       return wrap(value, key)
     }
     log.push(value === undefined ? { k: key, u: true } : { k: key, v: value })

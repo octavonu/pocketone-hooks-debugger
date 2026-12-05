@@ -7,6 +7,7 @@ Notable changes to the PocketOne Hooks Debugger. There are no version numbers ye
 ### Fixed
 
 - **Hooks registered from a folder listing replay.** A hook file that walks a folder at load time (`$os.readDir(`${__hooks}/flows`)`, then `require()`s each file and registers its hooks) failed in the replay with "entries is not iterable", so its hooks were missing ("No onRecordAfterUpdateSuccess(…) in the hook files any more"). While the hook files load, `$os.readDir` now lists the replay's copy of `pb_hooks` (code files only), with `name()`, `isDir()` and `info()` as on the server. The replay's `__hooks` is now the server's real folder, so paths built from it in a handler match the recording.
+- **`JSON.stringify(record)` in the replay.** It gave `undefined` (so `JSON.parse(JSON.stringify(e.record))` threw), because every Go value was a function in the replay. Now a Go object or list is an object or an array there, as on the server: `JSON.stringify` (through the recorded `toJSON()`), `Object.keys`, `typeof` and `Array.isArray` give the same. The recorder also saves the keys of plain objects it hands out (the snapshot may be cut), so make a new recording after updating.
 
 ## 2026-11-29
 

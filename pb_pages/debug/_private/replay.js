@@ -102,7 +102,7 @@
       // a promise (e.g. $wasm.run.async): what it gave is under `<key>.await`, taken when it's awaited
       if (x.promise) return Promise.resolve().then(() => take(key + ".await"))
       if (x.ref) return byPath.get(x.ref)
-      if (x.go) return fake(key, x.go, x.view)
+      if (x.go) return fake(key, x.go, x.view, x.keys)
       return x.u ? undefined : x.v
     }
 
@@ -125,10 +125,25 @@
       return value(x, key)
     }
 
-    function fake(path, type, view) {
+    // A Go value with a snapshot (an object or a list) is an object or an array here, as on the server: so typeof,
+    // Array.isArray and JSON.stringify(record) (toJSON, then each key) work. Its own keys: those the recorder wrote
+    // down, else the snapshot's. Without a snapshot (a function, a global): a function, which can be called.
+    function fake(path, type, view, keys) {
       if (byPath.has(path)) return byPath.get(path)
+      const isList = Array.isArray(view)
+      const isObject = !isList && view !== null && typeof view === "object"
+      const ownKeys = isObject ? (keys || Object.keys(view).filter((k) => k !== "…")) : null
+      const traps = isObject
+        ? {
+            ownKeys: () => ownKeys.slice(),
+            getOwnPropertyDescriptor: (_, prop) =>
+              ownKeys.includes(prop) ? { configurable: true, enumerable: true, writable: true, value: undefined } : undefined,
+            has: (_, prop) => ownKeys.includes(prop) || isMethod(`${path}.${String(prop)}`) || queues.has(`${path}.${String(prop)}`),
+          }
+        : {}
       let p
-      p = new Proxy(function () {}, {
+      p = new Proxy(isList ? [] : isObject ? {} : function () {}, {
+        ...traps,
         get(_, prop) {
           if (prop === Symbol.toPrimitive) return () => `[Go ${type}]`
           if (prop === Symbol.iterator) {
